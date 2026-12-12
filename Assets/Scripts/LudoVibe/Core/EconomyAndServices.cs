@@ -4,52 +4,233 @@ using UnityEngine;
 
 namespace LudoVibe
 {
+    public enum ProviderAvailabilityStatus
+    {
+        Unavailable = 0,
+        Available = 1,
+        SandboxDevelopmentOnly = 2
+    }
+
+    public readonly struct AdRewardResult
+    {
+        public readonly bool Completed;
+        public readonly ProviderAvailabilityStatus Status;
+        public readonly string VerificationToken;
+        public readonly string FailureReason;
+
+        public AdRewardResult(bool completed, ProviderAvailabilityStatus status, string verificationToken, string failureReason)
+        {
+            Completed = completed;
+            Status = status;
+            VerificationToken = verificationToken ?? string.Empty;
+            FailureReason = failureReason ?? string.Empty;
+        }
+
+        public static AdRewardResult Success(ProviderAvailabilityStatus status, string token) =>
+            new AdRewardResult(true, status, token, string.Empty);
+
+        public static AdRewardResult Failed(ProviderAvailabilityStatus status, string reason) =>
+            new AdRewardResult(false, status, string.Empty, reason);
+    }
+
+    public readonly struct IapPurchaseResult
+    {
+        public readonly bool Succeeded;
+        public readonly ProviderAvailabilityStatus Status;
+        public readonly string VerifiedReceiptId;
+        public readonly string FailureReason;
+
+        public IapPurchaseResult(bool succeeded, ProviderAvailabilityStatus status, string verifiedReceiptId, string failureReason)
+        {
+            Succeeded = succeeded;
+            Status = status;
+            VerifiedReceiptId = verifiedReceiptId ?? string.Empty;
+            FailureReason = failureReason ?? string.Empty;
+        }
+
+        public static IapPurchaseResult Success(ProviderAvailabilityStatus status, string receiptId) =>
+            new IapPurchaseResult(true, status, receiptId, string.Empty);
+
+        public static IapPurchaseResult Failed(ProviderAvailabilityStatus status, string reason) =>
+            new IapPurchaseResult(false, status, string.Empty, reason);
+    }
+
     public interface IAdService
     {
+        string ProviderName { get; }
+        ProviderAvailabilityStatus Availability { get; }
         bool IsRewardedReady(string placement);
         void ShowRewarded(string placement, Action<bool> onCompleted);
+        void ShowRewardedVerified(string placement, Action<AdRewardResult> onCompleted);
     }
 
     public interface IIapService
     {
+        string ProviderName { get; }
+        ProviderAvailabilityStatus Availability { get; }
         bool IsStoreAvailable { get; }
         void PurchaseProduct(string productId, Action<bool, string> onCompleted);
+        void PurchaseProductVerified(string productId, Action<IapPurchaseResult> onCompleted);
     }
 
     /// <summary>
-    /// Offline / Development sandbox ad service. Replace with Unity LevelPlay / AdMob in store builds
-    /// while keeping all reward eligibility and cooldown checks enforced inside GameStateManager.
+    /// Fail-closed production ad provider used whenever no real ad SDK is integrated (always used in Release builds).
+    /// Strictly refuses all rewarded placements and never grants coins or progress.
+    /// </summary>
+    public sealed class UnavailableAdService : IAdService
+    {
+        public string ProviderName => nameof(UnavailableAdService);
+        public ProviderAvailabilityStatus Availability => ProviderAvailabilityStatus.Unavailable;
+        public bool IsRewardedReady(string placement) => false;
+
+        public void ShowRewarded(string placement, Action<bool> onCompleted)
+        {
+            onCompleted?.Invoke(false);
+        }
+
+        public void ShowRewardedVerified(string placement, Action<AdRewardResult> onCompleted)
+        {
+            onCompleted?.Invoke(AdRewardResult.Failed(
+                ProviderAvailabilityStatus.Unavailable,
+                "Rewarded ads are currently unavailable."));
+        }
+    }
+
+    /// <summary>
+    /// Fail-closed production IAP provider used whenever no real store SDK / receipt verifier is integrated
+    /// (always used in Release builds). Strictly refuses all purchases and never grants items or coins.
+    /// </summary>
+    public sealed class UnavailableIapService : IIapService
+    {
+        public string ProviderName => nameof(UnavailableIapService);
+        public ProviderAvailabilityStatus Availability => ProviderAvailabilityStatus.Unavailable;
+        public bool IsStoreAvailable => false;
+
+        public void PurchaseProduct(string productId, Action<bool, string> onCompleted)
+        {
+            onCompleted?.Invoke(false, "In-app purchases are currently unavailable.");
+        }
+
+        public void PurchaseProductVerified(string productId, Action<IapPurchaseResult> onCompleted)
+        {
+            onCompleted?.Invoke(IapPurchaseResult.Failed(
+                ProviderAvailabilityStatus.Unavailable,
+                "In-app purchases are currently unavailable."));
+        }
+    }
+
+#if UNITY_EDITOR || DEBUG
+    /// <summary>
+    /// Editor / Development-build-only sandbox ad provider. Compiled out completely from non-Development Release builds.
     /// </summary>
     public sealed class SandboxAdService : IAdService
     {
         public bool SimulateFailure { get; set; }
+        public string ProviderName => nameof(SandboxAdService);
+        public ProviderAvailabilityStatus Availability => SimulateFailure
+            ? ProviderAvailabilityStatus.Unavailable
+            : ProviderAvailabilityStatus.SandboxDevelopmentOnly;
+
         public bool IsRewardedReady(string placement) => !SimulateFailure;
 
         public void ShowRewarded(string placement, Action<bool> onCompleted)
         {
-            onCompleted?.Invoke(!SimulateFailure);
+            ShowRewardedVerified(placement, res => onCompleted?.Invoke(res.Completed));
+        }
+
+        public void ShowRewardedVerified(string placement, Action<AdRewardResult> onCompleted)
+        {
+            if (SimulateFailure)
+            {
+                onCompleted?.Invoke(AdRewardResult.Failed(ProviderAvailabilityStatus.Unavailable, "Simulated ad failure."));
+                return;
+            }
+            string token = $"sandbox_ad_{placement}_{Guid.NewGuid():N}";
+            onCompleted?.Invoke(AdRewardResult.Success(ProviderAvailabilityStatus.SandboxDevelopmentOnly, token));
         }
     }
 
     /// <summary>
-    /// Offline / Development sandbox IAP service. Replace with Unity Purchasing + server receipt validation
-    /// before production store release.
+    /// Editor / Development-build-only sandbox IAP provider. Compiled out completely from non-Development Release builds.
     /// </summary>
     public sealed class SandboxIapService : IIapService
     {
         public bool SimulateFailure { get; set; }
+        public string ProviderName => nameof(SandboxIapService);
+        public ProviderAvailabilityStatus Availability => SimulateFailure
+            ? ProviderAvailabilityStatus.Unavailable
+            : ProviderAvailabilityStatus.SandboxDevelopmentOnly;
+
         public bool IsStoreAvailable => !SimulateFailure;
 
         public void PurchaseProduct(string productId, Action<bool, string> onCompleted)
         {
+            PurchaseProductVerified(productId, res =>
+                onCompleted?.Invoke(res.Succeeded, res.Succeeded ? res.VerifiedReceiptId : res.FailureReason));
+        }
+
+        public void PurchaseProductVerified(string productId, Action<IapPurchaseResult> onCompleted)
+        {
             if (SimulateFailure)
             {
-                onCompleted?.Invoke(false, "Simulated store failure");
+                onCompleted?.Invoke(IapPurchaseResult.Failed(ProviderAvailabilityStatus.Unavailable, "Simulated store failure."));
                 return;
             }
             string receiptTxId = $"sandbox_iap_{productId}_{Guid.NewGuid():N}";
-            onCompleted?.Invoke(true, receiptTxId);
+            onCompleted?.Invoke(IapPurchaseResult.Success(ProviderAvailabilityStatus.SandboxDevelopmentOnly, receiptTxId));
         }
+    }
+#endif
+
+    /// <summary>
+    /// Central compile-time guarded provider factory: Release builds unconditionally receive fail-closed
+    /// UnavailableAdService and UnavailableIapService; sandbox providers exist only in Editor or Development builds.
+    /// </summary>
+    public static class ServiceProviderFactory
+    {
+        public static bool IsSandboxPermitted
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return true;
+#elif DEBUG
+                return Debug.isDebugBuild;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static IAdService CreateDefaultAdService()
+        {
+#if UNITY_EDITOR
+            return new SandboxAdService();
+#elif DEBUG
+            return Debug.isDebugBuild ? (IAdService)new SandboxAdService() : new UnavailableAdService();
+#else
+            return new UnavailableAdService();
+#endif
+        }
+
+        public static IIapService CreateDefaultIapService()
+        {
+#if UNITY_EDITOR
+            return new SandboxIapService();
+#elif DEBUG
+            return Debug.isDebugBuild ? (IIapService)new SandboxIapService() : new UnavailableIapService();
+#else
+            return new UnavailableIapService();
+#endif
+        }
+    }
+
+    public enum RecoveryDisposition
+    {
+        IgnoreAndClear = 0,
+        ResumeActive = 1,
+        RefundPendingAndClear = 2,
+        AbandonCorruptActive = 3
     }
 
     /// <summary>
@@ -81,9 +262,32 @@ namespace LudoVibe
         }
 
         /// <summary>
-        /// Deducts entry fee once with a unique MatchId and EntryTransactionId BEFORE transition starts.
-        /// If transition or startup fails before gameplay begins, RefundPendingMatch restores the exact fee once.
+        /// Evaluates how startup recovery should handle a saved match snapshot against its authoritative transaction record.
+        /// Guarantees a match is NEVER both refunded and resumed, and settled/abandoned matches are NEVER resumed.
         /// </summary>
+        public RecoveryDisposition EvaluateMatchRecovery(string matchId, bool snapshotValid)
+        {
+            var tx = FindTransaction(matchId);
+            if (tx == null)
+                return RecoveryDisposition.IgnoreAndClear;
+
+            if (tx.Status == MatchTransactionStatus.SettledWin ||
+                tx.Status == MatchTransactionStatus.SettledLoss ||
+                tx.Status == MatchTransactionStatus.Refunded ||
+                tx.Status == MatchTransactionStatus.Abandoned)
+            {
+                return RecoveryDisposition.IgnoreAndClear;
+            }
+
+            if (tx.Status == MatchTransactionStatus.PendingEntry)
+                return RecoveryDisposition.RefundPendingAndClear;
+
+            // tx.Status == MatchTransactionStatus.Active
+            return snapshotValid
+                ? RecoveryDisposition.ResumeActive
+                : RecoveryDisposition.AbandonCorruptActive;
+        }
+
         public bool BeginMatchEntry(
             GameMode mode,
             int playerCount,
@@ -149,9 +353,14 @@ namespace LudoVibe
             return true;
         }
 
-        /// <summary>
-        /// Idempotently refunds an entry fee ONLY when the match never transitioned into active gameplay.
-        /// </summary>
+        public bool AttachResumedActiveMatch(string matchId)
+        {
+            var tx = FindTransaction(matchId);
+            if (tx == null || tx.Status != MatchTransactionStatus.Active) return false;
+            ActiveMatchId = matchId;
+            return true;
+        }
+
         public bool RefundPendingMatch(string matchId)
         {
             var tx = FindTransaction(matchId);
@@ -170,9 +379,6 @@ namespace LudoVibe
             return true;
         }
 
-        /// <summary>
-        /// Marks an active match as abandoned when the player explicitly leaves mid-match (no refund, no double-settle).
-        /// </summary>
         public bool MarkMatchAbandoned(string matchId)
         {
             var tx = FindTransaction(matchId);
@@ -188,17 +394,12 @@ namespace LudoVibe
             return true;
         }
 
-        /// <summary>
-        /// Idempotent one-time match settlement. Derives payout strictly from the locked transaction record
-        /// (never trusts a client-passed prize value). Returns false on duplicate settlement calls.
-        /// </summary>
         public bool SettleMatch(string matchId, bool localOwnerWon, out int awardedCoins)
         {
             awardedCoins = 0;
             var tx = FindTransaction(matchId);
             if (tx == null) return false;
 
-            // Reject duplicate settlement on already settled / refunded / abandoned matches
             if (tx.Status != MatchTransactionStatus.Active && tx.Status != MatchTransactionStatus.PendingEntry)
                 return false;
 
@@ -223,9 +424,6 @@ namespace LudoVibe
             return true;
         }
 
-        /// <summary>
-        /// One-time idempotent 2X bonus claim bound to a specific settled winning MatchId.
-        /// </summary>
         public bool TryClaimDoubleReward(string matchId, out int bonusCoins)
         {
             bonusCoins = 0;
@@ -243,10 +441,6 @@ namespace LudoVibe
             return true;
         }
 
-        /// <summary>
-        /// Called at startup: refunds any PendingEntry transaction interrupted before the match started.
-        /// Active matches remain Active so MatchRecoveryManager can resume or cleanly settle them.
-        /// </summary>
         public int RecoverInterruptedPendingEntries()
         {
             if (_state.Data.MatchTransactions == null) return 0;
@@ -268,7 +462,6 @@ namespace LudoVibe
             var list = _state.Data.MatchTransactions;
             while (list.Count > MaxStoredTransactions)
             {
-                // Never evict PendingEntry or Active records
                 int removeIdx = -1;
                 for (int i = 0; i < list.Count; i++)
                 {

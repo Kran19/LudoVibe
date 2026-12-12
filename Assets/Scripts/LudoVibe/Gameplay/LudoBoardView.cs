@@ -402,6 +402,98 @@ namespace LudoVibe
             BeginTurnControl();
         }
 
+        /// <summary>
+        /// Restores an interrupted active Ludo match from a validated snapshot without deducting an entry fee.
+        /// Reconstructs all seats, token widgets, turn indicators, and resumes normal gameplay control.
+        /// </summary>
+        public bool RestoreMatch(LudoMatchSnapshot snap)
+        {
+            StopAllCoroutines();
+            ClearEmojiBubbles();
+            ClearDestinationHighlights();
+            _turnRoutine = null;
+            _isAnimating = false;
+            _animatingActorColor = null;
+            _diceTumbling = false;
+            _dicePulsing = false;
+            _validator.Reset();
+            _turnTimer.Stop();
+
+            if (!_engine.ApplySnapshot(snap)) return false;
+            // Ensure engine is never stranded in transient LudoPhase.Animating after interruption
+            if (_engine.Phase == LudoPhase.Animating)
+                _engine.Phase = LudoPhase.Roll;
+
+            _replay.BeginMatch(_engine.MatchId);
+
+            foreach (PlayerColor col in System.Enum.GetValues(typeof(PlayerColor)))
+            {
+                var p = _engine.FindPlayer(col);
+                var seat = _seats[col];
+                seat.Group.alpha = p != null ? 1f : 0.28f;
+                seat.Avatar.sprite = LudoArtFactory.GetAvatarSprite(p != null ? p.AvatarIndex : LudoEngine.SeatAvatars[col], true);
+                seat.NameText.text = p != null ? p.Name : "—";
+                seat.PctText.text = "0.00%";
+            }
+
+            RebuildTokenWidgets();
+            RefreshVisuals(instant: true);
+            _app.Events?.Publish(MatchEventType.StateReconciled, _engine.MatchId, _engine.CurrentPlayer.Color);
+            BeginTurnControl();
+            return true;
+        }
+
+        /// <summary>
+        /// Safely interrupts any in-flight dice/hop/capture animation and immediately reconstructs all board
+        /// visuals to match the authoritative LudoEngine state with zero stuck locks or dangling coroutines.
+        /// </summary>
+        public void ForceReconstructVisuals()
+        {
+            StopAllCoroutines();
+            ClearEmojiBubbles();
+            ClearDestinationHighlights();
+            _turnRoutine = null;
+            _isAnimating = false;
+            _animatingActorColor = null;
+            _diceTumbling = false;
+            _dicePulsing = false;
+            _turnTimer.Stop();
+
+            foreach (var tw in _tokenWidgets)
+            {
+                tw.IsAnimating = false;
+                if (tw.Root != null) tw.Root.localRotation = Quaternion.identity;
+            }
+            if (_diceFaceImg != null)
+            {
+                _diceFaceImg.rectTransform.anchoredPosition = Vector2.zero;
+                _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
+                _diceFaceImg.rectTransform.localScale = Vector3.one;
+            }
+            if (_diceRect != null) _diceRect.localScale = Vector3.one;
+
+            if (_engine.IsActive && _engine.Phase == LudoPhase.Animating)
+                _engine.Phase = LudoPhase.Roll;
+
+            RefreshVisuals(instant: true);
+            if (_engine.IsActive)
+                BeginTurnControl();
+        }
+
+        public Vector2 GetTokenVisualPosition(PlayerColor color, int tokenIndex)
+        {
+            var tw = _tokenWidgets.Find(w => w.Color == color && w.TokenIndex == tokenIndex);
+            return tw != null && tw.Root != null ? tw.Root.anchoredPosition : Vector2.zero;
+        }
+
+        public Vector2 GetExpectedTokenLocalPos(PlayerColor color, int tokenIndex)
+        {
+            var tw = _tokenWidgets.Find(w => w.Color == color && w.TokenIndex == tokenIndex);
+            return tw != null ? tw.BasePos : Vector2.zero;
+        }
+
+        public bool IsAnimating => _isAnimating;
+
         public void RestartMatch()
         {
             if (_engine.LastConfig != null) StartMatch(_engine.LastConfig);
@@ -1050,23 +1142,37 @@ namespace LudoVibe
         private void BeginTurnControl()
         {
             if (!_engine.IsActive) return;
-            var cur = (_isAnimating && _animatingActorColor.HasValue)
-                ? (_engine.FindPlayer(_animatingActorColor.Value) ?? _engine.CurrentPlayer)
-                : _engine.CurrentPlayer;
+            var cur = _engine.CurrentPlayer;
             if (cur == null) return;
 
-            if (cur.IsBot && _engine.Phase == LudoPhase.Roll)
+            if (cur.IsBot)
             {
                 _turnTimer.Stop();
-                if (Random.value < 0.16f)
+                if (_engine.Phase == LudoPhase.Roll)
                 {
-                    int[] botEmojis = { 1, 2, 3 };
-                    ShowEmojiBubble(cur.Color, botEmojis[Random.Range(0, botEmojis.Length)]);
+                    if (Random.value < 0.16f)
+                    {
+                        int[] botEmojis = { 1, 2, 3 };
+                        ShowEmojiBubble(cur.Color, botEmojis[Random.Range(0, botEmojis.Length)]);
+                    }
+                    if (_turnRoutine != null) StopCoroutine(_turnRoutine);
+                    _turnRoutine = StartCoroutine(BotDelayRoll(cur));
                 }
-                if (_turnRoutine != null) StopCoroutine(_turnRoutine);
-                _turnRoutine = StartCoroutine(BotDelayRoll(cur));
+                else if (_engine.Phase == LudoPhase.PickToken)
+                {
+                    var eligible = _engine.GetEligibleTokens(cur, _engine.DiceValue);
+                    if (eligible.Count > 0)
+                    {
+                        int pick = _engine.ChooseBotToken(cur, eligible, _engine.DiceValue);
+                        if (pick >= 0)
+                        {
+                            var pickCmd = GameCommand.CreatePickToken(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, cur.Color, pick);
+                            TryDispatchMove(pickCmd, enforceHumanOnly: false);
+                        }
+                    }
+                }
             }
-            else if (!cur.IsBot)
+            else
             {
                 _turnTimer.StartTurn();
             }

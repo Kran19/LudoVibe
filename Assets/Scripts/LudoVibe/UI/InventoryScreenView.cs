@@ -122,7 +122,7 @@ namespace LudoVibe
         {
             if (state == null || state.Data == null) return;
             if (_topBar != null && _topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
-            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(!state.IsNoAdsActive);
             RebuildCards(resetScroll: false);
         }
 

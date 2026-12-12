@@ -266,6 +266,85 @@ namespace LudoVibe
             BeginTurnControl();
         }
 
+        /// <summary>
+        /// Restores an interrupted active Snake &amp; Ladder match from a validated snapshot without deducting an entry fee.
+        /// </summary>
+        public bool RestoreMatch(SnakeMatchSnapshot snap)
+        {
+            StopAllCoroutines();
+            _turnRoutine = null;
+            _isAnimating = false;
+            _diceTumbling = false;
+            _dicePulsing = false;
+            _animatingPlayerIdx = -1;
+            _validator.Reset();
+            _turnTimer.Stop();
+
+            if (!_engine.ApplySnapshot(snap)) return false;
+
+            for (int i = 0; i < 4; i++)
+            {
+                bool used = i < _engine.Players.Count;
+                _seatGroups[i].alpha = used ? 1f : 0.28f;
+                _seatAvatars[i].sprite = LudoArtFactory.GetAvatarSprite(used ? _engine.Players[i].AvatarIndex : i, true);
+            }
+
+            RebuildTokens();
+            RefreshVisuals(instant: true);
+            _app.Events?.Publish(MatchEventType.StateReconciled, _engine.MatchId, _engine.CurrentPlayer.Color);
+            BeginTurnControl();
+            return true;
+        }
+
+        /// <summary>
+        /// Safely interrupts any in-flight hop, ladder climb, or snake slide and immediately snaps all visual
+        /// tokens to the authoritative SnakeLadderEngine tiles with zero stuck locks or coroutines.
+        /// </summary>
+        public void ForceReconstructVisuals()
+        {
+            StopAllCoroutines();
+            _turnRoutine = null;
+            _isAnimating = false;
+            _diceTumbling = false;
+            _dicePulsing = false;
+            _animatingPlayerIdx = -1;
+            _engine.IsBusy = false;
+            _turnTimer.Stop();
+
+            for (int i = 0; i < _playerTokens.Count; i++)
+            {
+                if (_playerTokens[i] != null)
+                    _playerTokens[i].localRotation = Quaternion.identity;
+            }
+            if (_diceFaceImg != null)
+            {
+                _diceFaceImg.rectTransform.anchoredPosition = Vector2.zero;
+                _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
+                _diceFaceImg.rectTransform.localScale = Vector3.one;
+            }
+            if (_diceRect != null) _diceRect.localScale = Vector3.one;
+
+            RefreshVisuals(instant: true);
+            if (_engine.IsActive)
+                BeginTurnControl();
+        }
+
+        public Vector2 GetPlayerTokenVisualPosition(int playerIdx)
+        {
+            return playerIdx >= 0 && playerIdx < _playerTokens.Count && _playerTokens[playerIdx] != null
+                ? _playerTokens[playerIdx].anchoredPosition
+                : Vector2.zero;
+        }
+
+        public Vector2 GetExpectedPlayerLocalPos(int playerIdx)
+        {
+            return playerIdx >= 0 && playerIdx < _playerTargetPositions.Count
+                ? _playerTargetPositions[playerIdx]
+                : Vector2.zero;
+        }
+
+        public bool IsAnimating => _isAnimating;
+
         public void RestartMatch()
         {
             StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee, _engine.LastHumanColor);

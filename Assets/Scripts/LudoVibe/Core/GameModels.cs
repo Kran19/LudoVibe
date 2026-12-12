@@ -169,6 +169,7 @@ namespace LudoVibe
         public long LastDailySpinUtcTicks = 0;
         public long LastDailyRewardUtcTicks = 0;
         public long LastFreeShopCoinsUtcTicks = 0;
+        public long LastMatchSetupBonusUtcTicks = 0;
         public int BotDifficultyIndex = (int)BotDifficulty.Hard;
         public List<string> CompletedTransactionIds = new List<string>();
         public List<MatchTransactionRecord> MatchTransactions = new List<MatchTransactionRecord>();

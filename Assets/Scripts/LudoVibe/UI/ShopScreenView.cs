@@ -312,7 +312,8 @@ namespace LudoVibe
             if (state == null || state.Data == null) return;
             if (_topBar != null && _topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
             if (_watchNoAdsBtnText != null) _watchNoAdsBtnText.text = $"Watch ({state.Data.NoAdsAdProgress}/5)";
-            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_offerDiwaliBtn != null) _offerDiwaliBtn.gameObject.SetActive(state.LiveOpsEnabled);
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(!state.IsNoAdsActive);
         }
     }
 }

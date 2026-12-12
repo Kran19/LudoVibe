@@ -17,6 +17,7 @@ namespace LudoVibe
         private static readonly TimeSpan DailySpinCooldown = TimeSpan.FromHours(3);
         private static readonly TimeSpan DailyRewardCooldown = TimeSpan.FromHours(20);
         private static readonly TimeSpan FreeShopCoinCooldown = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan MatchSetupBonusCooldown = TimeSpan.FromMinutes(15);
 
         private readonly bool _usePlayerPrefs;
         private readonly Func<DateTime> _utcNow;
@@ -278,6 +279,7 @@ namespace LudoVibe
                 LastDailySpinUtcTicks = Math.Max(local.LastDailySpinUtcTicks, cloud.LastDailySpinUtcTicks),
                 LastDailyRewardUtcTicks = Math.Max(local.LastDailyRewardUtcTicks, cloud.LastDailyRewardUtcTicks),
                 LastFreeShopCoinsUtcTicks = Math.Max(local.LastFreeShopCoinsUtcTicks, cloud.LastFreeShopCoinsUtcTicks),
+                LastMatchSetupBonusUtcTicks = Math.Max(local.LastMatchSetupBonusUtcTicks, cloud.LastMatchSetupBonusUtcTicks),
 
                 // Unions so unlocked skins, dice, claimed tiers, and completed transactions are never lost
                 OwnedTokens = UnionStrings(local.OwnedTokens, cloud.OwnedTokens),
@@ -369,6 +371,13 @@ namespace LudoVibe
             {
                 LiveOpsEnabled = true;
             }
+        }
+
+        public void SetLiveOpsEnabled(bool enabled)
+        {
+            if (LiveOpsEnabled == enabled) return;
+            LiveOpsEnabled = enabled;
+            OnStateChanged?.Invoke();
         }
 
         public async Task SyncToCloudAsync()
@@ -526,6 +535,48 @@ namespace LudoVibe
         {
             Data.LastFreeShopCoinsUtcTicks = _utcNow().Ticks;
             Save();
+        }
+
+        public bool CanClaimMatchSetupBonus(out TimeSpan remaining)
+        {
+            if (Data.LastMatchSetupBonusUtcTicks <= 0)
+            {
+                remaining = TimeSpan.Zero;
+                return true;
+            }
+            var elapsed = _utcNow() - new DateTime(Data.LastMatchSetupBonusUtcTicks, DateTimeKind.Utc);
+            if (elapsed >= MatchSetupBonusCooldown)
+            {
+                remaining = TimeSpan.Zero;
+                return true;
+            }
+            remaining = MatchSetupBonusCooldown - elapsed;
+            return false;
+        }
+
+        public bool TryConsumeMatchSetupBonus(string verificationToken, int coins, out string reason)
+        {
+            reason = null;
+            if (string.IsNullOrEmpty(verificationToken))
+            {
+                reason = "Ad verification failed.";
+                return false;
+            }
+            if (!CanClaimMatchSetupBonus(out TimeSpan rem))
+            {
+                reason = $"Bonus coins ready in {(int)rem.TotalMinutes}m {rem.Seconds:00}s!";
+                return false;
+            }
+            if (!RecordTransactionId($"setup_bonus_{verificationToken}"))
+            {
+                reason = "Reward already claimed.";
+                return false;
+            }
+            Data.LastMatchSetupBonusUtcTicks = _utcNow().Ticks;
+            Data.Coins = Mathf.Max(0, Data.Coins + Mathf.Max(0, coins));
+            Save();
+            OnCoinsChanged?.Invoke(Data.Coins);
+            return true;
         }
 
         public int GetAdProgress(string key)

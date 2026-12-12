@@ -346,6 +346,132 @@ namespace LudoVibe
             }
         }
 
+        /// <summary>
+        /// Validates that a loaded recovery record contains an intact, compatible, still-active match snapshot.
+        /// Rejects corrupt JSON fields, ended matches, out-of-range tokens/tiles, or mismatched MatchIds.
+        /// </summary>
+        public static bool ValidateRecord(ActiveMatchRecoveryRecord rec, out string error)
+        {
+            error = null;
+            if (rec == null || string.IsNullOrEmpty(rec.MatchId))
+            {
+                error = "Recovery record or MatchId is empty.";
+                return false;
+            }
+
+            if (rec.Mode == GameMode.SnakeLadder)
+            {
+                var s = rec.SnakeSnapshot;
+                if (s == null || string.IsNullOrEmpty(s.MatchId) || s.MatchId != rec.MatchId)
+                {
+                    error = "Snake snapshot missing or MatchId mismatch.";
+                    return false;
+                }
+                if (!s.IsActive)
+                {
+                    error = "Snake snapshot is no longer active.";
+                    return false;
+                }
+                if (s.Players == null || s.Players.Count < 2 || s.Players.Count > 4)
+                {
+                    error = "Snake snapshot player count invalid.";
+                    return false;
+                }
+                if (s.TurnIndex < 0 || s.TurnIndex >= s.Players.Count)
+                {
+                    error = "Snake snapshot TurnIndex out of bounds.";
+                    return false;
+                }
+                if (s.DiceValue < 1 || s.DiceValue > 6)
+                {
+                    error = "Snake snapshot DiceValue out of bounds.";
+                    return false;
+                }
+                int boardMax = s.RuleSet != null ? s.RuleSet.BoardSize : 100;
+                if (s.RuleSet != null && !GameRuleValidator.ValidateSnakeRuleSet(s.RuleSet).IsValid)
+                {
+                    error = "Snake snapshot RuleSet failed validation.";
+                    return false;
+                }
+                for (int i = 0; i < s.Players.Count; i++)
+                {
+                    if (s.Players[i] == null || s.Players[i].Tile < 1 || s.Players[i].Tile >= boardMax)
+                    {
+                        error = $"Snake snapshot player {i} tile out of active bounds.";
+                        return false;
+                    }
+                }
+                return true;
+            }
+            else
+            {
+                var l = rec.LudoSnapshot;
+                if (l == null || string.IsNullOrEmpty(l.MatchId) || l.MatchId != rec.MatchId)
+                {
+                    error = "Ludo snapshot missing or MatchId mismatch.";
+                    return false;
+                }
+                if (!l.IsActive || l.Phase == LudoPhase.Over)
+                {
+                    error = "Ludo snapshot is no longer active.";
+                    return false;
+                }
+                if (l.Players == null || l.Players.Count < 2 || l.Players.Count > 4)
+                {
+                    error = "Ludo snapshot player count invalid.";
+                    return false;
+                }
+                if (l.TurnIndex < 0 || l.TurnIndex >= l.Players.Count)
+                {
+                    error = "Ludo snapshot TurnIndex out of bounds.";
+                    return false;
+                }
+                if (l.DiceValue < 1 || l.DiceValue > 6)
+                {
+                    error = "Ludo snapshot DiceValue out of bounds.";
+                    return false;
+                }
+                if (l.RuleSet != null && !GameRuleValidator.ValidateLudoRuleSet(l.RuleSet).IsValid)
+                {
+                    error = "Ludo snapshot RuleSet failed validation.";
+                    return false;
+                }
+                for (int i = 0; i < l.Players.Count; i++)
+                {
+                    var p = l.Players[i];
+                    if (p == null || p.Tokens == null || p.Tokens.Length != 4)
+                    {
+                        error = $"Ludo snapshot player {i} token array invalid.";
+                        return false;
+                    }
+                    if (p.AllFinished)
+                    {
+                        error = $"Ludo snapshot player {i} already won.";
+                        return false;
+                    }
+                    for (int t = 0; t < 4; t++)
+                    {
+                        if (p.Tokens[t] < -1 || p.Tokens[t] > 56)
+                        {
+                            error = $"Ludo snapshot player {i} token {t} progress {p.Tokens[t]} invalid.";
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+
+        public void SaveRawJsonForTesting(string rawJson)
+        {
+            _inMemoryJson = rawJson ?? string.Empty;
+            if (_usePlayerPrefs)
+            {
+                PlayerPrefs.SetString(RecoveryPrefsKey, _inMemoryJson);
+                PlayerPrefs.Save();
+            }
+        }
+
         public void Clear()
         {
             _inMemoryJson = string.Empty;

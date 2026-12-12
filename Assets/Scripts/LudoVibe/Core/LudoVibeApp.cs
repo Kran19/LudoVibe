@@ -74,8 +74,16 @@ namespace LudoVibe
         private float _timerLong  = 43194f;  // 11h 59m 54s
         private float _timerDiwali = 88210f; // 24h 30m 10s
         private float _timerUiAccum;
+        private bool _matchSetupBonusInFlight;
 
         public event Action<GameRunState> OnRunStateChanged;
+
+        /// <summary>
+        /// When true, startup and focus never contact UGS (no sign-in-dependent Cloud Save load/merge/sync and no
+        /// Remote Config refresh). Set ONLY by automated PlayMode tests so they never read from or write to a real
+        /// player's cloud save slot. Defaults to false; production behavior is unchanged.
+        /// </summary>
+        public static bool SuppressLiveServicesForTests { get; set; }
 
         private void Awake()
         {
@@ -85,8 +93,9 @@ namespace LudoVibe
             Recovery = new MatchRecoveryManager();
             Events = new MatchEventDispatcher();
             Analytics = new GameplayAnalytics();
-            Ads = new SandboxAdService();
-            Iap = new SandboxIapService();
+            Ads = ServiceProviderFactory.CreateDefaultAdService();
+            Iap = ServiceProviderFactory.CreateDefaultIapService();
+            Debug.Log($"[LudoVibe] Providers initialized: Ads={Ads.ProviderName} ({Ads.Availability}), Iap={Iap.ProviderName} ({Iap.Availability})");
 
             // Refund any PendingEntry transaction if a prior run crashed during fade-in before gameplay started
             int refunded = Transactions.RecoverInterruptedPendingEntries();
@@ -108,18 +117,123 @@ namespace LudoVibe
 
         private async void Start()
         {
-            ShowScreenImmediate(ScreenId.Lobby);
+            if (!TryRecoverInterruptedActiveMatch())
+            {
+                ShowScreenImmediate(ScreenId.Lobby);
+            }
             RefreshAllViews();
+            if (SuppressLiveServicesForTests) return;
             await State.InitializeLiveServicesAsync();
+            if (this == null) return; // Scene may have been unloaded while awaiting network
+            EnforceLiveOpsModalGate();
             RefreshAllViews();
+        }
+
+        /// <summary>
+        /// Safely evaluates any persisted active match snapshot against MatchTransactionManager on startup.
+        /// - Resumes a valid Active match in-place WITHOUT deducting the entry fee again.
+        /// - Refunds PendingEntry once (never also resuming).
+        /// - Ignores and clears already Settled/Refunded/Abandoned matches.
+        /// - Safely abandons &amp; clears corrupt/incompatible Active snapshots without duplicating coins.
+        /// Idempotent across repeated calls / launches.
+        /// </summary>
+        public bool TryRecoverInterruptedActiveMatch()
+        {
+            if (Recovery == null || Transactions == null) return false;
+            if (!Recovery.TryLoad(out var record)) return false;
+
+            bool validSnap = MatchRecoveryManager.ValidateRecord(record, out string validationError);
+            var disposition = Transactions.EvaluateMatchRecovery(record.MatchId, validSnap);
+
+            switch (disposition)
+            {
+                case RecoveryDisposition.ResumeActive:
+                {
+                    if (!Transactions.AttachResumedActiveMatch(record.MatchId))
+                    {
+                        Recovery.Clear();
+                        return false;
+                    }
+
+                    bool restored;
+                    if (record.Mode == GameMode.SnakeLadder)
+                    {
+                        ActiveMatchMode = GameMode.SnakeLadder;
+                        ActiveMatchId = record.MatchId;
+                        ShowScreenImmediate(ScreenId.SnakeLadder);
+                        restored = SnakeView.RestoreMatch(record.SnakeSnapshot);
+                    }
+                    else
+                    {
+                        ActiveMatchMode = record.Mode;
+                        ActiveMatchId = record.MatchId;
+                        ShowScreenImmediate(ScreenId.Ludo);
+                        restored = LudoView.RestoreMatch(record.LudoSnapshot);
+                    }
+
+                    if (!restored)
+                    {
+                        Transactions.MarkMatchAbandoned(record.MatchId);
+                        ActiveMatchId = string.Empty;
+                        Recovery.Clear();
+                        ShowScreenImmediate(ScreenId.Lobby);
+                        ShowToast("Previous match could not be restored.");
+                        return false;
+                    }
+
+                    Analytics?.Track("match_recovered", record.MatchId, new Dictionary<string, object>
+                    {
+                        ["mode"] = record.Mode.ToString()
+                    });
+                    ShowToast("Resumed your previous match!");
+                    return true;
+                }
+
+                case RecoveryDisposition.RefundPendingAndClear:
+                    Transactions.RefundPendingMatch(record.MatchId);
+                    Recovery.Clear();
+                    return false;
+
+                case RecoveryDisposition.AbandonCorruptActive:
+                    Debug.LogWarning($"[LudoVibe] Corrupt active recovery snapshot for MatchId={record.MatchId}: {validationError}. Safely marking abandoned.");
+                    Transactions.MarkMatchAbandoned(record.MatchId);
+                    Recovery.Clear();
+                    ShowToast("Previous match could not be restored.");
+                    return false;
+
+                default:
+                    // Settled, refunded, abandoned, or unknown MatchId -> clear stale snapshot cleanly
+                    Recovery.Clear();
+                    return false;
+            }
         }
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (hasFocus && State != null)
+            if (hasFocus && State != null && !SuppressLiveServicesForTests)
             {
-                _ = State.RefreshLiveOpsFlagAsync();
+                _ = RefreshLiveOpsAndViewsAsync();
             }
+        }
+
+        private async System.Threading.Tasks.Task RefreshLiveOpsAndViewsAsync()
+        {
+            await State.RefreshLiveOpsFlagAsync();
+            if (this == null) return;
+            EnforceLiveOpsModalGate();
+            RefreshAllViews();
+        }
+
+        public static bool IsLiveOpsModal(ModalId id) =>
+            id == ModalId.RewardRush ||
+            id == ModalId.DailyRewards ||
+            id == ModalId.DiwaliSpecial ||
+            id == ModalId.DailySpin;
+
+        public void EnforceLiveOpsModalGate()
+        {
+            if (State != null && !State.LiveOpsEnabled && Modals != null && IsLiveOpsModal(Modals.ActiveModal))
+                Modals.Close(true);
         }
 
         private void OnApplicationPause(bool pauseStatus)
@@ -296,6 +410,13 @@ namespace LudoVibe
 
         public void OpenModal(ModalId id)
         {
+            if (IsLiveOpsModal(id) && State != null && !State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast("Live events are currently unavailable.");
+                return;
+            }
+
             switch (id)
             {
                 case ModalId.MatchSetup:    Modals.OpenMatchSetup(_setupConfig); break;
@@ -538,18 +659,19 @@ namespace LudoVibe
             if (Iap == null || !Iap.IsStoreAvailable)
             {
                 SfxManager.Instance?.Play(SfxId.Invalid);
-                ShowToast("Store unavailable right now. Please try again.");
+                ShowToast("In-app purchases are currently unavailable.");
                 return;
             }
 
-            Iap.PurchaseProduct(packName, (ok, txId) =>
+            Iap.PurchaseProductVerified(packName, res =>
             {
-                if (!ok)
+                if (!res.Succeeded || string.IsNullOrEmpty(res.VerifiedReceiptId))
                 {
                     SfxManager.Instance?.Play(SfxId.Invalid);
-                    ShowToast("Purchase cancelled or failed.");
+                    ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Purchase cancelled or unavailable." : res.FailureReason);
                     return;
                 }
+                string txId = res.VerifiedReceiptId;
                 if (coins > 0) State.AddCoins(coins, $"{txId}_coins");
                 if (noAdsDays > 0) State.GrantNoAdsHours(noAdsDays * 24.0, $"{txId}_noads");
                 Analytics.Track("iap_completed", txId, new Dictionary<string, object>
@@ -560,6 +682,51 @@ namespace LudoVibe
                 });
                 RefreshAllViews();
                 Modals.OpenCongrats("YOU PURCHASED", congratsLabel, coins <= 0 && noAdsDays > 0);
+            });
+        }
+
+        public void ClaimMatchSetupBonusCoins(Action onGranted = null)
+        {
+            if (_matchSetupBonusInFlight) return;
+            if (!State.CanClaimMatchSetupBonus(out TimeSpan rem))
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast($"Next +500 Bonus ready in {(int)rem.TotalMinutes}m {rem.Seconds:00}s!");
+                return;
+            }
+            if (Ads == null || !Ads.IsRewardedReady("match_setup_500"))
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast("Rewarded ads are currently unavailable.");
+                return;
+            }
+
+            _matchSetupBonusInFlight = true;
+            bool handled = false;
+            Ads.ShowRewardedVerified("match_setup_500", res =>
+            {
+                if (handled) return;
+                handled = true;
+                _matchSetupBonusInFlight = false;
+
+                if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad to claim +500 coins." : res.FailureReason);
+                    return;
+                }
+
+                if (!State.TryConsumeMatchSetupBonus(res.VerificationToken, 500, out string reason))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(reason ?? "Bonus reward unavailable.");
+                    return;
+                }
+
+                SfxManager.Instance?.Play(SfxId.Coin);
+                ShowToast("+500 Bonus Coins Collected!");
+                RefreshAllViews();
+                onGranted?.Invoke();
             });
         }
 
@@ -574,15 +741,23 @@ namespace LudoVibe
             if (Ads == null || !Ads.IsRewardedReady("shop_free_coins"))
             {
                 SfxManager.Instance?.Play(SfxId.Invalid);
-                ShowToast("Rewarded video not ready yet.");
+                ShowToast("Rewarded ads are currently unavailable.");
                 return;
             }
 
-            Ads.ShowRewarded("shop_free_coins", completed =>
+            bool handled = false;
+            Ads.ShowRewardedVerified("shop_free_coins", res =>
             {
-                if (!completed) { ShowToast("Watch full ad to claim coins!"); return; }
+                if (handled) return;
+                handled = true;
+                if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad to claim coins!" : res.FailureReason);
+                    return;
+                }
                 State.MarkFreeShopCoinsClaimedNow();
-                State.AddCoins(amount);
+                State.AddCoins(amount, $"shop_free_{res.VerificationToken}");
                 RefreshAllViews();
                 Modals.OpenCongrats("FREE REWARD", $"+{amount:N0} COINS", false);
             });
@@ -593,13 +768,23 @@ namespace LudoVibe
             if (Ads == null || !Ads.IsRewardedReady("remove_ads_16h"))
             {
                 SfxManager.Instance?.Play(SfxId.Invalid);
-                ShowToast("Rewarded video not ready yet.");
+                ShowToast("Rewarded ads are currently unavailable.");
                 return;
             }
 
-            Ads.ShowRewarded("remove_ads_16h", completed =>
+            bool handled = false;
+            Ads.ShowRewardedVerified("remove_ads_16h", res =>
             {
-                if (!completed) { ShowToast("Watch full ad for No-Ads progress!"); return; }
+                if (handled) return;
+                handled = true;
+                if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad for No-Ads progress!" : res.FailureReason);
+                    return;
+                }
+                if (!State.RecordTransactionId($"noads_ad_{res.VerificationToken}")) return;
+
                 State.Data.NoAdsAdProgress++;
                 if (State.Data.NoAdsAdProgress >= 5)
                 {

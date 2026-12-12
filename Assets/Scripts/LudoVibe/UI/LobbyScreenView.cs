@@ -228,8 +228,12 @@ namespace LudoVibe
             }
             if (_spinTimerText != null) _spinTimerText.text = shortTimerText;
             if (_noAdsTimerText != null) _noAdsTimerText.text = shortTimerText;
-            if (_spinNotifDot != null) _spinNotifDot.SetActive(!spinClaimed);
-            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_spinNotifDot != null) _spinNotifDot.SetActive(!spinClaimed && state.LiveOpsEnabled);
+            if (_spinBtn != null && _spinBtn.transform.parent != null)
+                _spinBtn.transform.parent.gameObject.SetActive(state.LiveOpsEnabled);
+            if (_getCoinBtn != null && _getCoinBtn.transform.parent != null)
+                _getCoinBtn.transform.parent.gameObject.SetActive(state.LiveOpsEnabled);
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(!state.IsNoAdsActive);
         }
 
         private void Update()

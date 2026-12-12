@@ -322,8 +322,7 @@ namespace LudoVibe
                 UiKit.SetAnchor(warn.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -810f), new Vector2(520f, 44f));
                 var get500 = UiKit.CreateGlossyButton("Get500Btn", card.transform, string.Empty, "blue", 28f, () =>
                 {
-                    _app.GrantCoins(500, "+500 Free Coins Collected!");
-                    OpenMatchSetup(cfg);
+                    _app.ClaimMatchSetupBonusCoins(() => OpenMatchSetup(cfg));
                 });
                 UiKit.SetAnchor(get500.GetComponent<RectTransform>(), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -864f), new Vector2(360f, 88f));
                 var pIc = UiKit.CreateImage("Play", get500.transform, LudoArtFactory.GetPlayTriangleSprite(), Color.white);
@@ -351,6 +350,12 @@ namespace LudoVibe
         // ==================== 2. REWARD RUSH (exact 05.png center) ====================
         public void OpenRewardRush()
         {
+            if (!_app.State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.ShowToast("Live events are currently unavailable.");
+                return;
+            }
             var box = PrepareModalBox(ModalId.RewardRush, 940f, 1460f);
 
             var sheet = UiKit.CreatePanel("RRSheet", box, "cream", false);
@@ -411,6 +416,7 @@ namespace LudoVibe
                 {
                     var claimBtn = UiKit.CreateGlossyButton("ClaimBtn", row.transform, "CLAIM", "gold", 30f, () =>
                     {
+                        if (!_app.State.LiveOpsEnabled) { _app.ShowToast("Live events are currently unavailable."); Close(true); return; }
                         if (data.RewardRushClaimed.Contains(tierIdx)) return;
                         data.RewardRushClaimed.Add(tierIdx);
                         _app.GrantCoins(tier.Coins, null);
@@ -447,17 +453,28 @@ namespace LudoVibe
             // Bottom Golden ▶ WATCH button + caption
             var watchBtn = UiKit.CreateGlossyButton("WatchRRBtn", sheet.transform, string.Empty, "gold", 40f, () =>
             {
+                if (!_app.State.LiveOpsEnabled) { _app.ShowToast("Live events are currently unavailable."); Close(true); return; }
                 if (data.RewardRushUnlocked < GameCatalog.RewardRushTiers.Length - 1)
                 {
                     if (_app.Ads == null || !_app.Ads.IsRewardedReady("reward_rush"))
                     {
                         SfxManager.Instance?.Play(SfxId.Invalid);
-                        _app.ShowToast("Rewarded ad not ready yet.");
+                        _app.ShowToast("Rewarded ads are currently unavailable.");
                         return;
                     }
-                    _app.Ads.ShowRewarded("reward_rush", completed =>
+                    bool handled = false;
+                    _app.Ads.ShowRewardedVerified("reward_rush", res =>
                     {
-                        if (!completed) { _app.ShowToast("Watch full ad to unlock next tier!"); return; }
+                        if (handled) return;
+                        handled = true;
+                        if (!_app.State.LiveOpsEnabled) { Close(true); return; }
+                        if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                        {
+                            SfxManager.Instance?.Play(SfxId.Invalid);
+                            _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad to unlock next tier!" : res.FailureReason);
+                            return;
+                        }
+                        if (!_app.State.RecordTransactionId($"rr_ad_{res.VerificationToken}")) return;
                         data.RewardRushUnlocked++;
                         _app.State.Save();
                         SfxManager.Instance?.Play(SfxId.Coin);
@@ -483,6 +500,12 @@ namespace LudoVibe
         // ==================== 3. DAILY REWARDS (exact 06_part1.png center — floating directly on scrim!) ====================
         public void OpenDailyRewards()
         {
+            if (!_app.State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.ShowToast("Live events are currently unavailable.");
+                return;
+            }
             var box = PrepareModalBox(ModalId.DailyRewards, 940f, 1280f);
 
             var ribbon = UiKit.CreateRedRibbon("DailyRibbon", box, "DAILY REWARDS", 840f, 136f, 48f);
@@ -566,6 +589,13 @@ namespace LudoVibe
 
         private void ClaimDaily(int day)
         {
+            if (!_app.State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.ShowToast("Live events are currently unavailable.");
+                Close(true);
+                return;
+            }
             if (!_app.State.TryClaimDailyDay(day, out string reason))
             {
                 SfxManager.Instance?.Play(SfxId.Invalid);
@@ -590,6 +620,12 @@ namespace LudoVibe
         // ==================== 4. DIWALI SPECIAL (exact 06_part1.png left) ====================
         public void OpenDiwaliSpecial()
         {
+            if (!_app.State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.ShowToast("Live events are currently unavailable.");
+                return;
+            }
             var box = PrepareModalBox(ModalId.DiwaliSpecial, 920f, 1260f);
 
             var frame = UiKit.CreatePanel("DiwaliFrame", box, "diwali", false);
@@ -669,15 +705,26 @@ namespace LudoVibe
             // Golden $0.99 Button with circular SPECIAL OFFER badge + Timer underneath
             var cta = UiKit.CreateGlossyButton("BuyDiwaliBtn", box, "$0.99", "gold", 48f, () =>
             {
+                if (!_app.State.LiveOpsEnabled) { _app.ShowToast("Live events are currently unavailable."); Close(true); return; }
                 if (_app.Iap == null || !_app.Iap.IsStoreAvailable)
                 {
                     SfxManager.Instance?.Play(SfxId.Invalid);
-                    _app.ShowToast("Store unavailable right now.");
+                    _app.ShowToast("In-app purchases are currently unavailable.");
                     return;
                 }
-                _app.Iap.PurchaseProduct("diwali_special", (ok, txId) =>
+                bool handled = false;
+                _app.Iap.PurchaseProductVerified("diwali_special", res =>
                 {
-                    if (!ok) { _app.ShowToast("Purchase cancelled."); return; }
+                    if (handled) return;
+                    handled = true;
+                    if (!_app.State.LiveOpsEnabled) { Close(true); return; }
+                    if (!res.Succeeded || string.IsNullOrEmpty(res.VerifiedReceiptId))
+                    {
+                        SfxManager.Instance?.Play(SfxId.Invalid);
+                        _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Purchase cancelled or unavailable." : res.FailureReason);
+                        return;
+                    }
+                    string txId = res.VerifiedReceiptId;
                     if (!_app.State.Data.OwnedTokens.Contains("lantern")) _app.State.Data.OwnedTokens.Add("lantern");
                     if (!_app.State.Data.OwnedTokens.Contains("diya")) _app.State.Data.OwnedTokens.Add("diya");
                     if (!_app.State.Data.OwnedDice.Contains("diwali")) _app.State.Data.OwnedDice.Add("diwali");
@@ -829,6 +876,12 @@ namespace LudoVibe
         // ==================== 8. DAILY SPIN WHEEL (floating cleanly on scrim — exact ludo.html!) ====================
         public void OpenDailySpin()
         {
+            if (!_app.State.LiveOpsEnabled)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.ShowToast("Live events are currently unavailable.");
+                return;
+            }
             var box = PrepareModalBox(ModalId.DailySpin, 920f, 1140f);
 
             var ribbon = UiKit.CreateRedRibbon("SpinRibbon", box, "DAILY SPIN", 780f, 132f, 50f);
@@ -866,6 +919,7 @@ namespace LudoVibe
             spinBtn.interactable = canSpin;
             spinBtn.onClick.AddListener(() =>
             {
+                if (!_app.State.LiveOpsEnabled) { _app.ShowToast("Live events are currently unavailable."); Close(true); return; }
                 if (_spinning) return;
                 if (!_app.State.CanSpinDailyNow(out TimeSpan rem))
                 {
@@ -900,7 +954,7 @@ namespace LudoVibe
 
             _spinCo = null;
             _spinning = false;
-            if (_activeModal != ModalId.DailySpin || wheelRt == null) yield break;
+            if (_activeModal != ModalId.DailySpin || wheelRt == null || !_app.State.LiveOpsEnabled) yield break;
 
             _wheelAngle = targetAngle % 360f;
             int won = prizes[winIdx].Coins;
@@ -980,12 +1034,21 @@ namespace LudoVibe
                 if (_app.Ads == null || !_app.Ads.IsRewardedReady("unlock_skin"))
                 {
                     SfxManager.Instance?.Play(SfxId.Invalid);
-                    _app.ShowToast("Rewarded ad not ready yet.");
+                    _app.ShowToast("Rewarded ads are currently unavailable.");
                     return;
                 }
-                _app.Ads.ShowRewarded("unlock_skin", completed =>
+                bool handled = false;
+                _app.Ads.ShowRewardedVerified("unlock_skin", res =>
                 {
-                    if (!completed) { _app.ShowToast("Watch full ad to unlock!"); return; }
+                    if (handled) return;
+                    handled = true;
+                    if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                    {
+                        SfxManager.Instance?.Play(SfxId.Invalid);
+                        _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad to unlock!" : res.FailureReason);
+                        return;
+                    }
+                    if (!_app.State.RecordTransactionId($"skin_ad_{res.VerificationToken}")) return;
                     int next = _app.State.IncrementAdProgress(progKey);
                     if (next >= req)
                     {
@@ -1141,13 +1204,16 @@ namespace LudoVibe
             UiKit.CreateGlossyButton("ThemeRed",   themeRow, "Crimson",    "red",   29f, () => _app.SetArenaTheme(ArenaTheme.Crimson));
             UiKit.CreateGlossyButton("ThemeGreen", themeRow, "Emerald",    "green", 29f, () => _app.SetArenaTheme(ArenaTheme.Emerald));
 
-            var shortRow = UiKit.CreateRect("ShortcutsRow", card.transform);
-            UiKit.SetAnchor(shortRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -680f), new Vector2(800f, 104f));
-            var shlg = shortRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            shlg.spacing = 22f; shlg.childControlWidth = true; shlg.childControlHeight = true; shlg.childForceExpandWidth = true; shlg.childForceExpandHeight = true;
+            if (_app.State.LiveOpsEnabled)
+            {
+                var shortRow = UiKit.CreateRect("ShortcutsRow", card.transform);
+                UiKit.SetAnchor(shortRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -680f), new Vector2(800f, 104f));
+                var shlg = shortRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                shlg.spacing = 22f; shlg.childControlWidth = true; shlg.childControlHeight = true; shlg.childForceExpandWidth = true; shlg.childForceExpandHeight = true;
 
-            UiKit.CreateGlossyButton("GoDaily",  shortRow, "Daily Rewards",  "orange", 30f, OpenDailyRewards);
-            UiKit.CreateGlossyButton("GoDiwali", shortRow, "Diwali Special", "blue",   30f, OpenDiwaliSpecial);
+                UiKit.CreateGlossyButton("GoDaily",  shortRow, "Daily Rewards",  "orange", 30f, OpenDailyRewards);
+                UiKit.CreateGlossyButton("GoDiwali", shortRow, "Diwali Special", "blue",   30f, OpenDiwaliSpecial);
+            }
 
             if (inMatch)
             {
@@ -1291,12 +1357,20 @@ namespace LudoVibe
                     if (_app.Ads == null || !_app.Ads.IsRewardedReady("victory_double"))
                     {
                         SfxManager.Instance?.Play(SfxId.Invalid);
-                        _app.ShowToast("Rewarded ad not ready yet.");
+                        _app.ShowToast("Rewarded ads are currently unavailable.");
                         return;
                     }
-                    _app.Ads.ShowRewarded("victory_double", completed =>
+                    bool handled = false;
+                    _app.Ads.ShowRewardedVerified("victory_double", res =>
                     {
-                        if (!completed) { _app.ShowToast("Watch full ad for 2X bonus!"); return; }
+                        if (handled) return;
+                        handled = true;
+                        if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                        {
+                            SfxManager.Instance?.Play(SfxId.Invalid);
+                            _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad for 2X bonus!" : res.FailureReason);
+                            return;
+                        }
                         if (_victoryDoubled) return;
                         if (!string.IsNullOrEmpty(_lastVictoryMatchId))
                         {
@@ -1314,7 +1388,7 @@ namespace LudoVibe
                         else
                         {
                             _victoryDoubled = true;
-                            _app.GrantCoins(_lastVictoryPrize, $"2X Bonus! +{_lastVictoryPrize:N0} Extra Coins!");
+                            _app.GrantCoins(_lastVictoryPrize, $"2X Bonus! +{_lastVictoryPrize:N0} Extra Coins!", $"dbl_{res.VerificationToken}");
                         }
                         if (dblBtn != null) dblBtn.gameObject.SetActive(false);
                     });
