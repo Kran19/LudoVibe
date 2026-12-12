@@ -1,0 +1,426 @@
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace LudoVibe
+{
+    /// <summary>
+    /// Interactive 10x10 Snake & Ladder gameplay screen matching ludo.html: alternating pink/cream serpentine board,
+    /// wooden ladders & cartoon snakes overlay, hopping + sliding tokens, tactile dice, and quick pawn skin bar.
+    /// </summary>
+    public sealed class SnakeBoardView : MonoBehaviour
+    {
+        private LudoVibeApp _app;
+        private readonly SnakeLadderEngine _engine = new SnakeLadderEngine();
+        private TextMeshProUGUI _coinText;
+        private TextMeshProUGUI _statusPill;
+        private UnityEngine.UI.Button _diceBtn;
+        private UnityEngine.UI.Image _diceFaceImg;
+        private RectTransform _diceRect;
+        private RectTransform _tokensLayer;
+        private UiParticleBurst _particles;
+
+        private readonly CanvasGroup[] _seatGroups = new CanvasGroup[4];
+        private readonly UnityEngine.UI.Image[] _seatAvatars = new UnityEngine.UI.Image[4];
+        private readonly RectTransform[] _seatRings = new RectTransform[4];
+        private readonly List<RectTransform> _playerTokens = new List<RectTransform>(4);
+        private readonly List<UnityEngine.UI.Image> _playerTokenImgs = new List<UnityEngine.UI.Image>(4);
+        private readonly List<UnityEngine.UI.Image> _quickSkinHighlights = new List<UnityEngine.UI.Image>(4);
+        private readonly string[] _quickSkinIds = { "pin", "pawn", "balloon", "heart" };
+
+        private Coroutine _turnRoutine;
+        private bool _dicePulsing;
+        private bool _diceTumbling;
+
+        public SnakeLadderEngine Engine => _engine;
+
+        public void Build(LudoVibeApp app, RectTransform parent)
+        {
+            _app = app;
+
+            // Emerald Forest Theme Background + Tile Pattern
+            var (c, m, e) = Palette.GetArenaGradient(ArenaTheme.Emerald);
+            var bg = UiKit.CreateImage("SnakeBg", parent, LudoArtFactory.GetRadialBgSprite("bg_arena_Emerald", c, m, e), Color.white);
+            UiKit.StretchFill(bg.rectTransform);
+            UiKit.CreatePatternBackground(parent);
+
+            UiKit.CreateTopBar(
+                parent,
+                showBack: true,
+                onBack: () => _app.OpenPauseSettings(),
+                onProfileClick: null,
+                onCoinClick: () => _app.ShowToast($"Snake & Ladder Pot: {_engine.PotPrize:N0} Coins!"),
+                onSettingsClick: () => _app.OpenPauseSettings(),
+                out _coinText,
+                out _,
+                out _);
+
+            // Top Row (Seat 1 TL, Status Pill Center, Seat 2 TR)
+            var topRow = UiKit.CreateRect("TopAvatarsRow", parent);
+            UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -138f), new Vector2(-56f, 168f));
+            BuildSeat(topRow, 1, new Vector2(0, 0.5f), new Vector2(82f, 0f));
+            BuildSeat(topRow, 2, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
+
+            var pillBg = UiKit.CreatePanel("StatusPill", topRow, "pill", false);
+            UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(540f, 76f));
+            _statusPill = UiKit.CreateText("StatusTxt", pillBg.transform, "Your Turn — Tap Dice!", 27f, Palette.TextGold);
+            UiKit.StretchFill(_statusPill.rectTransform, 14f, 14f, 4f, 6f);
+
+            // 10x10 Gold-Framed Snake & Ladder Board
+            var boardOuter = UiKit.CreateImage("SnakeBoardFrame", parent, null, Palette.SnakeBorderGold);
+            UiKit.SetAnchor(boardOuter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(1012f, 1012f));
+
+            var boardInner = UiKit.CreateRect("SnakeBoardInner", boardOuter.transform);
+            UiKit.StretchFill(boardInner, 12f, 12f, 12f, 12f);
+
+            Build10x10Grid(boardInner);
+
+            // Ladders & Snakes Artwork Overlay
+            var artOverlay = UiKit.CreateImage("SnakeLadderArt", boardInner, LudoArtFactory.GetSnakeBoardOverlaySprite(), Color.white);
+            UiKit.StretchFill(artOverlay.rectTransform);
+
+            // Tokens Layer
+            _tokensLayer = UiKit.CreateRect("SnakeTokensLayer", boardInner);
+            UiKit.StretchFill(_tokensLayer);
+
+            // Particle Layer
+            var pfxRect = UiKit.CreateRect("SnakePfxLayer", boardInner);
+            UiKit.StretchFill(pfxRect);
+            _particles = pfxRect.gameObject.AddComponent<UiParticleBurst>();
+            _particles.Initialize(pfxRect, 48);
+
+            // Bottom Row (Seat 0 BL + Dice + Seat 3 BR)
+            var botRow = UiKit.CreateRect("BottomAvatarsRow", parent);
+            UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 224f), new Vector2(-56f, 180f));
+            BuildSeat(botRow, 0, new Vector2(0, 0.5f), new Vector2(82f, 0f));
+            BuildSeat(botRow, 3, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
+
+            var diceWrap = UiKit.CreatePanel("SnakeDiceButton", botRow, "navy", true);
+            _diceRect = diceWrap.rectTransform;
+            UiKit.SetAnchor(_diceRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(158f, 158f));
+            _diceBtn = diceWrap.gameObject.AddComponent<UnityEngine.UI.Button>();
+            _diceBtn.targetGraphic = diceWrap;
+            diceWrap.gameObject.AddComponent<UiButtonJuice>();
+            _diceBtn.onClick.AddListener(OnDiceClicked);
+
+            _diceFaceImg = UiKit.CreateImage("DiceFace", diceWrap.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
+            UiKit.StretchFill(_diceFaceImg.rectTransform, 16f, 16f, 16f, 16f);
+
+            // Quick Pawn Switcher Bar (matching ludo.html)
+            var quickBar = UiKit.CreatePanel("QuickSkinBar", parent, "pill", false);
+            UiKit.SetAnchor(quickBar.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 84f), new Vector2(540f, 102f));
+            var hlg = quickBar.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            hlg.spacing = 18f;
+            hlg.padding = new RectOffset(24, 24, 12, 12);
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            for (int i = 0; i < _quickSkinIds.Length; i++)
+            {
+                string skinId = _quickSkinIds[i];
+                var btn = UiKit.CreateGlossyButton($"QuickSkin_{skinId}", quickBar.transform, string.Empty, "dark", 20f, () => SwitchQuickSkin(skinId));
+                var bgImg = btn.GetComponent<UnityEngine.UI.Image>();
+                _quickSkinHighlights.Add(bgImg);
+                var ic = UiKit.CreateImage("Ic", btn.transform, LudoArtFactory.GetTokenSprite(skinId, SnakeLadderEngine.SeatColors[i]), Color.white);
+                UiKit.StretchFill(ic.rectTransform, 10f, 10f, 8f, 12f);
+                ic.preserveAspect = true;
+            }
+        }
+
+        private void BuildSeat(RectTransform parent, int idx, Vector2 anchor, Vector2 pos)
+        {
+            var seatRt = UiKit.CreateRect($"SnakeSeat_{idx}", parent);
+            UiKit.SetAnchor(seatRt, anchor, anchor, new Vector2(0.5f, 0.5f), pos, new Vector2(160f, 160f));
+            _seatGroups[idx] = seatRt.gameObject.AddComponent<CanvasGroup>();
+
+            var ring = UiKit.CreateImage("TurnRing", seatRt, LudoArtFactory.GetTurnRingSprite(), Palette.GoldBright);
+            UiKit.StretchFill(ring.rectTransform, -14f, -14f, -14f, -14f);
+            ring.gameObject.SetActive(false);
+            _seatRings[idx] = ring.rectTransform;
+
+            var av = UiKit.CreateImage("Avatar", seatRt, LudoArtFactory.GetAvatarSprite(idx, true), Color.white);
+            UiKit.StretchFill(av.rectTransform, 6f, 6f, 6f, 6f);
+            _seatAvatars[idx] = av;
+        }
+
+        private void Build10x10Grid(RectTransform parent)
+        {
+            var gridRt = UiKit.CreateRect("Grid10x10", parent);
+            UiKit.StretchFill(gridRt);
+            var glg = gridRt.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
+            glg.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
+            glg.constraintCount = 10;
+            glg.cellSize = new Vector2(98.8f, 98.8f);
+            glg.spacing = Vector2.zero;
+
+            for (int r = 0; r < 10; r++)
+            {
+                int rowFromBot = 9 - r;
+                for (int c = 0; c < 10; c++)
+                {
+                    int num = (rowFromBot % 2 == 0) ? (rowFromBot * 10 + c + 1) : (rowFromBot * 10 + (10 - c));
+                    bool isPink = (r + c) % 2 == 1;
+
+                    var border = UiKit.CreateImage($"SC_{num}", gridRt, null, Palette.Hex("#9B4141"));
+                    Color bgCol = num == 100 ? Palette.GoldBright : (num == 1 ? Palette.Hex("#FFF3E8") : (isPink ? Palette.SnakePink : Palette.SnakeCream));
+                    var fill = UiKit.CreateImage("Fill", border.transform, null, bgCol);
+                    UiKit.StretchFill(fill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+                    string txt = num == 100 ? "100\n<size=17>FINISH</size>" : (num == 1 ? "1\n<size=17>START</size>" : num.ToString());
+                    var tmp = UiKit.CreateText("Num", fill.transform, txt, num == 100 || num == 1 ? 26f : 30f, Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, false);
+                    UiKit.StretchFill(tmp.rectTransform, 2, 2, 2, 2);
+                }
+            }
+        }
+
+        public void StartMatch(int playerCount, bool vsAi, int entryFee)
+        {
+            StopAllCoroutines();
+            _turnRoutine = null;
+            _diceTumbling = false;
+
+            _engine.StartMatch(playerCount, vsAi, entryFee, _app.State.Data.PlayerName, _app.State.Data.AvatarIndex);
+
+            for (int i = 0; i < 4; i++)
+            {
+                bool used = i < _engine.Players.Count;
+                _seatGroups[i].alpha = used ? 1f : 0.28f;
+                _seatAvatars[i].sprite = LudoArtFactory.GetAvatarSprite(used ? _engine.Players[i].AvatarIndex : i, true);
+            }
+
+            RebuildTokens();
+            RefreshVisuals();
+        }
+
+        public void RestartMatch()
+        {
+            StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee);
+        }
+
+        public void StopMatch()
+        {
+            StopAllCoroutines();
+            _turnRoutine = null;
+            _dicePulsing = false;
+            _diceTumbling = false;
+            _engine.Stop();
+        }
+
+        private void RebuildTokens()
+        {
+            for (int i = _tokensLayer.childCount - 1; i >= 0; i--)
+                Destroy(_tokensLayer.GetChild(i).gameObject);
+            _playerTokens.Clear();
+            _playerTokenImgs.Clear();
+
+            string skin = _app.State.Data.EquippedToken;
+            for (int i = 0; i < _engine.Players.Count; i++)
+            {
+                var p = _engine.Players[i];
+                var img = UiKit.CreateImage($"STok_{i}", _tokensLayer, LudoArtFactory.GetTokenSprite(skin, p.Color), Color.white);
+                img.preserveAspect = true;
+                img.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                img.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                img.rectTransform.sizeDelta = new Vector2(82f, 82f);
+                _playerTokens.Add(img.rectTransform);
+                _playerTokenImgs.Add(img);
+            }
+        }
+
+        private void SwitchQuickSkin(string skinId)
+        {
+            _app.State.UnlockAndEquipToken(skinId);
+            RefreshVisuals();
+        }
+
+        private Vector2 GetPlayerLocalPos(int playerIdx, int tile)
+        {
+            float sz = _tokensLayer.rect.width > 10f ? _tokensLayer.rect.width : 988f;
+            float half = sz * 0.5f;
+            Vector2 n = SnakeLadderEngine.TileToNormalizedCenter(tile);
+            float ox = (playerIdx % 2 == 0 ? -0.015f : 0.015f);
+            float oy = (playerIdx < 2 ? -0.012f : 0.012f);
+            return new Vector2((n.x + ox) * sz - half, (n.y + oy) * sz - half);
+        }
+
+        public void RefreshVisuals()
+        {
+            if (_coinText != null && _app != null)
+                _coinText.text = _app.State.Data.Coins.ToString("N0");
+
+            string skin = _app.State.Data.EquippedToken;
+            for (int i = 0; i < _quickSkinHighlights.Count; i++)
+                _quickSkinHighlights[i].sprite = LudoArtFactory.GetButtonSprite(_quickSkinIds[i] == skin ? "orange" : "dark");
+
+            if (!_engine.IsActive) return;
+
+            var cur = _engine.CurrentPlayer;
+            for (int i = 0; i < 4; i++)
+            {
+                bool activeTurn = i == _engine.TurnIndex;
+                _seatRings[i].gameObject.SetActive(activeTurn);
+                _seatAvatars[i].rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
+            }
+
+            if (!_diceTumbling)
+                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(_app.State.Data.EquippedDice, _engine.DiceValue);
+
+            _dicePulsing = !_engine.IsBusy && cur != null && !cur.IsBot;
+            _diceBtn.interactable = _dicePulsing;
+            if (cur != null)
+                _statusPill.text = cur.IsBot ? $"{cur.Name} rolling..." : $"{cur.Name}: Tap Dice! (Tile {cur.Tile})";
+
+            for (int i = 0; i < _engine.Players.Count && i < _playerTokens.Count; i++)
+            {
+                var p = _engine.Players[i];
+                _playerTokenImgs[i].sprite = LudoArtFactory.GetTokenSprite(skin, p.Color);
+                _playerTokens[i].anchoredPosition = GetPlayerLocalPos(i, p.Tile);
+            }
+        }
+
+        private void OnDiceClicked()
+        {
+            var cur = _engine.CurrentPlayer;
+            if (!_engine.IsActive || _engine.IsBusy || cur == null || cur.IsBot) return;
+            TriggerRoll(null);
+        }
+
+        public void TriggerHumanRoll(int? forcedValue = null)
+        {
+            if (!_engine.IsActive || _engine.IsBusy) return;
+            TriggerRoll(forcedValue);
+        }
+
+        private void TriggerRoll(int? forcedValue)
+        {
+            if (_turnRoutine != null) StopCoroutine(_turnRoutine);
+            _turnRoutine = StartCoroutine(RollAndMoveRoutine(forcedValue));
+        }
+
+        private IEnumerator RollAndMoveRoutine(int? forcedValue)
+        {
+            _engine.IsBusy = true;
+            _dicePulsing = false;
+            _diceTumbling = true;
+            _diceBtn.interactable = false;
+            SfxManager.Instance?.Play(SfxId.Dice);
+
+            string diceSkin = _app.State.Data.EquippedDice;
+            for (int i = 0; i < 6; i++)
+            {
+                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, Random.Range(1, 7));
+                _diceFaceImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, i * 60f);
+                yield return new WaitForSeconds(0.06f);
+            }
+            _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
+            _diceTumbling = false;
+
+            int rolled = _engine.RollDice(forcedValue);
+            _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, rolled);
+            StartCoroutine(Ease.ScalePop(_diceRect, Vector3.one, 1.18f, 0.16f, false));
+
+            int pIdx = _engine.TurnIndex;
+            var p = _engine.CurrentPlayer;
+            if (p.Tile + rolled > 100)
+            {
+                _app.ShowToast($"{p.Name} needs exact {100 - p.Tile} to finish!");
+                yield return new WaitForSeconds(0.6f);
+                FinishTurn(false);
+                yield break;
+            }
+
+            for (int s = 0; s < rolled; s++)
+            {
+                if (!_engine.IsActive) yield break;
+                p.Tile++;
+                SfxManager.Instance?.Play(SfxId.Step);
+                Vector2 target = GetPlayerLocalPos(pIdx, p.Tile);
+                RectTransform tokRt = _playerTokens[pIdx];
+                Vector2 start = tokRt.anchoredPosition;
+                yield return Ease.Tween(0.14f, u =>
+                {
+                    float arc = Mathf.Sin(u * Mathf.PI) * 24f;
+                    tokRt.anchoredPosition = Vector2.Lerp(start, target, u) + new Vector2(0f, arc);
+                }, Ease.Linear, false);
+            }
+
+            if (SnakeLadderEngine.Ladders.TryGetValue(p.Tile, out int ladderDest))
+            {
+                SfxManager.Instance?.Play(SfxId.Ladder);
+                _app.ShowToast($"{p.Name} climbed Ladder {p.Tile} -> {ladderDest}!");
+                yield return GlideToken(pIdx, ladderDest, 0.36f);
+                p.Tile = ladderDest;
+            }
+            else if (SnakeLadderEngine.Snakes.TryGetValue(p.Tile, out int snakeDest))
+            {
+                SfxManager.Instance?.Play(SfxId.Snake);
+                _app.ShowToast($"Oops! {p.Name} slid Snake {p.Tile} -> {snakeDest}!");
+                yield return GlideToken(pIdx, snakeDest, 0.42f);
+                p.Tile = snakeDest;
+            }
+
+            RefreshVisuals();
+
+            if (p.Tile == 100)
+            {
+                _engine.Stop();
+                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(100), Palette.GoldBright, 44);
+                _app.FlashAccent(Palette.GoldBright);
+                yield return new WaitForSeconds(0.45f);
+                var ranks = _engine.BuildFinalRankings();
+                _app.OnMatchFinished(GameMode.SnakeLadder, ranks, ranks[0].IsHuman ? _engine.PotPrize : 0);
+                yield break;
+            }
+
+            FinishTurn(rolled == 6);
+        }
+
+        private IEnumerator GlideToken(int pIdx, int destTile, float dur)
+        {
+            RectTransform rt = _playerTokens[pIdx];
+            Vector2 from = rt.anchoredPosition;
+            Vector2 to = GetPlayerLocalPos(pIdx, destTile);
+            yield return Ease.Tween(dur, u =>
+            {
+                rt.anchoredPosition = Vector2.Lerp(from, to, u);
+            }, Ease.InOutQuad, false);
+        }
+
+        private void FinishTurn(bool bonus)
+        {
+            if (!_engine.IsActive) return;
+            _engine.EndTurn(bonus);
+            RefreshVisuals();
+            var cur = _engine.CurrentPlayer;
+            if (cur != null && cur.IsBot)
+            {
+                _turnRoutine = StartCoroutine(BotWaitRoll(cur));
+            }
+        }
+
+        private IEnumerator BotWaitRoll(SnakePlayerState bot)
+        {
+            yield return new WaitForSeconds(0.62f);
+            if (_engine.IsActive && !_engine.IsBusy && _engine.CurrentPlayer == bot)
+                TriggerRoll(null);
+        }
+
+        private void Update()
+        {
+            float t = Time.unscaledTime;
+            for (int i = 0; i < 4; i++)
+            {
+                if (_seatRings[i] != null && _seatRings[i].gameObject.activeSelf)
+                    _seatRings[i].Rotate(0f, 0f, -85f * Time.unscaledDeltaTime);
+            }
+            if (_dicePulsing && _diceRect != null)
+                _diceRect.localScale = Vector3.one * (1f + Mathf.Sin(t * 5.2f) * 0.065f);
+            else if (!_diceTumbling && _diceRect != null)
+                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one, Time.unscaledDeltaTime * 10f);
+        }
+    }
+}

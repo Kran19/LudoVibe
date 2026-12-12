@@ -1,6 +1,8 @@
 ﻿<Solution>
+  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Unity.2D.Welcome.csproj" />
   <Project Path="LiveOps.csproj" />
   <Project Path="PlayerAuthentication.csproj" />
   <Project Path="PlayerSave.csproj" />
+  <Project Path="Assembly-CSharp-Editor.csproj" />
 </Solution>
