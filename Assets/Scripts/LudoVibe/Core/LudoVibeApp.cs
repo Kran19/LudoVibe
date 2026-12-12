@@ -425,6 +425,8 @@ namespace LudoVibe
 
         private void Update()
         {
+            if (State == null) return;
+
             // Live countdown timers
             float dt = Time.unscaledDeltaTime;
             _timerShort  = _timerShort  > 1f ? _timerShort  - dt : 10800f;
@@ -435,8 +437,8 @@ namespace LudoVibe
             if (_timerUiAccum >= 1f)
             {
                 _timerUiAccum = 0f;
-                LobbyView?.Refresh(State, FormatHms(_timerShort), _spinClaimed);
-                Modals?.UpdateTimers(FormatLongHms(_timerLong), FormatDiwaliHms(_timerDiwali));
+                if (LobbyView != null) LobbyView.Refresh(State, FormatHms(_timerShort), _spinClaimed);
+                if (Modals != null) Modals.UpdateTimers(FormatLongHms(_timerLong), FormatDiwaliHms(_timerDiwali));
             }
 
             // Escape / Android Back via Input System

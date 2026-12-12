@@ -172,6 +172,7 @@ namespace LudoVibe
 
         public void Refresh(GameStateManager state, string shortTimerText, bool spinClaimed)
         {
+            if (state == null || state.Data == null) return;
             if (_coinText != null) _coinText.text = state.Data.Coins.ToString("N0");
             if (_nameText != null) _nameText.text = state.Data.PlayerName;
             if (_avatarImg != null) _avatarImg.sprite = LudoArtFactory.GetAvatarSprite(state.Data.AvatarIndex, false);
