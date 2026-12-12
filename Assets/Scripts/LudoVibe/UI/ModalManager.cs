@@ -53,7 +53,7 @@ namespace LudoVibe
         public void Close(bool silent = false)
         {
             if (_activeModal == ModalId.None) return;
-            if (!silent) SfxManager.Instance?.Play(SfxId.Click);
+            if (!silent) SfxManager.Instance?.Play(SfxId.ModalClose, 0.03f);
             CancelActiveModalCoroutines();
             _activeModal = ModalId.None;
             _spinning = false;
@@ -94,7 +94,11 @@ namespace LudoVibe
             UiKit.SetAnchor(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(width, height));
 
             if (animatePop)
+            {
                 _popCo = StartCoroutine(PopInRoutine(box));
+                if (id != ModalId.Congrats && id != ModalId.Victory)
+                    SfxManager.Instance?.Play(SfxId.ModalOpen, 0.03f);
+            }
             return box;
         }
 
@@ -255,7 +259,7 @@ namespace LudoVibe
                 var sb = UiKit.CreateGlossyButton($"Skin_{sk.Id}", thumbs, string.Empty, eq ? "orange" : "dark", 20f, () =>
                 {
                     if (!owned) OpenItemPreview(false, sk.Id);
-                    else { _app.State.EquipToken(sk.Id); OpenMatchSetup(cfg); }
+                    else { _app.State.EquipToken(sk.Id); SfxManager.Instance?.Play(SfxId.Equip); OpenMatchSetup(cfg); }
                 });
 
                 var qGrid = UiKit.CreateRect("Quad", sb.transform);
@@ -1043,7 +1047,7 @@ namespace LudoVibe
                 if (owned)
                 {
                     if (isDice) _app.State.EquipDice(id); else _app.State.EquipToken(id);
-                    SfxManager.Instance?.Play(SfxId.Coin);
+                    SfxManager.Instance?.Play(SfxId.Equip);
                     _app.ShowToast($"Equipped {itemName}!");
                     _app.RefreshAllViews();
                     Close(true);

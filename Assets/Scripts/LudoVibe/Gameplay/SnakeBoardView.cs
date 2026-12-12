@@ -42,6 +42,7 @@ namespace LudoVibe
         private bool _dicePulsing;
         private bool _diceTumbling;
         private int _animatingPlayerIdx = -1;
+        private int _lastWarnSec = -1;
         private readonly List<Vector2> _playerTargetPositions = new List<Vector2>(4);
         private readonly List<float> _playerTargetScales = new List<float>(4);
 
@@ -597,6 +598,7 @@ namespace LudoVibe
 
             if (turnRes.ThreeSixesForfeited)
             {
+                SfxManager.Instance?.Play(SfxId.Forfeit);
                 _app.ShowToast($"{actor.Name} rolled three 6s — Turn skipped!");
                 yield return new WaitForSeconds(0.65f);
                 CompleteAnimatedTurn();
@@ -605,6 +607,7 @@ namespace LudoVibe
 
             if (turnRes.OvershotFinish)
             {
+                SfxManager.Instance?.Play(SfxId.Forfeit);
                 _app.ShowToast($"{actor.Name} needs exact {_engine.RuleSet.BoardSize - turnRes.StartTile} to finish!");
                 yield return new WaitForSeconds(0.55f);
                 CompleteAnimatedTurn();
@@ -688,7 +691,9 @@ namespace LudoVibe
             }
             else
             {
+                _lastWarnSec = -1;
                 _turnTimer.StartTurn();
+                SfxManager.Instance?.Play(SfxId.TurnStart, 0.02f);
             }
         }
 
@@ -791,6 +796,15 @@ namespace LudoVibe
             if (_engine.IsActive && cur != null && !cur.IsBot && !_isAnimating && !_diceTumbling && !_engine.IsBusy)
             {
                 _turnTimer.Tick(dt, paused: false);
+                if (_turnTimer.IsWarning)
+                {
+                    int sec = Mathf.CeilToInt(_turnTimer.RemainingSeconds);
+                    if (sec != _lastWarnSec && sec > 0 && sec <= 3)
+                    {
+                        _lastWarnSec = sec;
+                        SfxManager.Instance?.Play(SfxId.TimerWarn, 0.02f);
+                    }
+                }
             }
 
             for (int i = 0; i < 4; i++)

@@ -798,5 +798,106 @@ namespace LudoVibe.Tests
             Assert.AreEqual(0, _app.State.Data.Coins, "A recovered practice match must still pay nothing");
             Assert.AreEqual(0, _app.State.Data.Wins);
         }
+
+        [UnityTest]
+        public IEnumerator AudioAndMusic_GeneratesAllClips_AndScalesWithVolumeAndMute()
+        {
+            var sfx = SfxManager.Instance;
+            Assert.IsNotNull(sfx);
+            Assert.IsNotNull(sfx.SfxAudioSource);
+            Assert.IsNotNull(sfx.AmbientAudioSource);
+            Assert.IsTrue(sfx.AmbientAudioSource.isPlaying, "Lobby music should start playing on launch");
+            Assert.AreEqual(MusicTrack.Lobby, sfx.CurrentMusicTrack);
+
+            foreach (SfxId id in System.Enum.GetValues(typeof(SfxId)))
+            {
+                var clip = sfx.GetClip(id);
+                Assert.IsNotNull(clip, $"Missing synthesized clip for SfxId.{id}");
+                Assert.Greater(clip.length, 0.01f, $"Invalid clip length for SfxId.{id}");
+            }
+            foreach (MusicTrack track in System.Enum.GetValues(typeof(MusicTrack)))
+            {
+                var mclip = sfx.GetMusicClip(track);
+                Assert.IsNotNull(mclip, $"Missing music clip for MusicTrack.{track}");
+                Assert.Greater(mclip.length, 4f, $"Music clip too short for MusicTrack.{track}");
+            }
+
+            _app.SetMusicVolume(0f);
+            yield return null;
+            Assert.AreEqual(0f, sfx.AmbientAudioSource.volume, 0.001f);
+
+            _app.SetMusicVolume(0.75f);
+            yield return null;
+            Assert.Greater(sfx.AmbientAudioSource.volume, 0.1f);
+
+            float beforeMute = sfx.AmbientAudioSource.volume;
+            if (_app.State.Data.SoundOn) _app.ToggleSound();
+            yield return null;
+            Assert.IsFalse(sfx.SoundEnabled);
+            Assert.AreEqual(0f, sfx.AmbientAudioSource.volume, 0.001f);
+
+            _app.ToggleSound();
+            yield return null;
+            Assert.IsTrue(sfx.SoundEnabled);
+            Assert.AreEqual(beforeMute, sfx.AmbientAudioSource.volume, 0.02f);
+        }
+
+        [UnityTest]
+        public IEnumerator AudioAndMusic_CrossfadesBetweenLobbyAndGameplay_AndMellowsOnPause()
+        {
+            var sfx = SfxManager.Instance;
+            Assert.IsNotNull(sfx);
+            _app.SetMusicVolume(0.8f);
+            yield return null;
+
+            _app.OpenSetup(GameMode.VsComputer);
+            yield return null;
+            InSetup<Button>("StartMatchBtn").onClick.Invoke();
+            yield return WaitForFade();
+
+            Assert.AreEqual(ScreenId.Ludo, _app.ActiveScreen);
+            Assert.AreEqual(MusicTrack.Gameplay, sfx.CurrentMusicTrack);
+            yield return new WaitForSecondsRealtime(0.75f); // finish crossfade
+
+            float unpausedVol = sfx.AmbientAudioSource.volume;
+            Assert.Greater(unpausedVol, 0.2f);
+            Assert.IsTrue(sfx.AmbientAudioSource.isPlaying);
+
+            _app.OpenModal(ModalId.Settings);
+            yield return new WaitForSecondsRealtime(0.4f);
+            float pausedVol = sfx.AmbientAudioSource.volume;
+            Assert.Less(pausedVol, unpausedVol * 0.65f, "Music should mellow when paused in settings");
+
+            _app.Modals.Close(true);
+            yield return new WaitForSecondsRealtime(0.4f);
+            Assert.Greater(sfx.AmbientAudioSource.volume, pausedVol);
+
+            _app.LeaveActiveMatchToLobby();
+            yield return WaitForFade();
+            Assert.AreEqual(ScreenId.Lobby, _app.ActiveScreen);
+            Assert.AreEqual(MusicTrack.Lobby, sfx.CurrentMusicTrack);
+        }
+
+        [UnityTest]
+        public IEnumerator AudioAndMusic_SfxPoolHandlesRapidOverlappingPlays()
+        {
+            var sfx = SfxManager.Instance;
+            Assert.IsNotNull(sfx);
+            _app.SetSfxVolume(0.9f);
+
+            sfx.Play(SfxId.TurnStart);
+            sfx.Play(SfxId.Dice);
+            sfx.Play(SfxId.Tick);
+            sfx.Play(SfxId.Six);
+            sfx.Play(SfxId.Step);
+            sfx.Play(SfxId.Capture);
+            sfx.Play(SfxId.Emoji);
+            sfx.Play(SfxId.Equip);
+            sfx.Play(SfxId.Forfeit);
+            yield return null;
+
+            Assert.IsTrue(sfx.SoundEnabled);
+            Assert.AreEqual(0.9f, sfx.SfxGain, 0.001f);
+        }
     }
 }

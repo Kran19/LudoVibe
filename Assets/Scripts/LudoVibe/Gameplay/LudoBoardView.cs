@@ -71,6 +71,7 @@ namespace LudoVibe
         private PlayerColor? _animatingActorColor;
         private bool _dicePulsing;
         private bool _diceTumbling;
+        private int _lastWarnSec = -1;
 
         public LudoEngine Engine => _engine;
         public UiParticleBurst Particles => _particles;
@@ -855,6 +856,7 @@ namespace LudoVibe
             if (rollRes.ThreeSixesForfeited)
             {
                 _app.Events?.Publish(MatchEventType.ThreeSixesForfeited, _engine.MatchId, rollRes.ActorColor, 6);
+                SfxManager.Instance?.Play(SfxId.Forfeit);
                 _app.ShowToast($"{actor.Name} rolled three 6s — Turn skipped!");
                 yield return new WaitForSeconds(0.75f);
                 _isAnimating = false;
@@ -913,7 +915,10 @@ namespace LudoVibe
             }
             else
             {
+                _lastWarnSec = -1;
                 _turnTimer.StartTurn();
+                if (_engine.Phase == LudoPhase.Roll)
+                    SfxManager.Instance?.Play(SfxId.TurnStart, 0.02f);
             }
         }
 
@@ -1176,7 +1181,10 @@ namespace LudoVibe
             }
             else
             {
+                _lastWarnSec = -1;
                 _turnTimer.StartTurn();
+                if (_engine.Phase == LudoPhase.Roll)
+                    SfxManager.Instance?.Play(SfxId.TurnStart, 0.02f);
             }
         }
 
@@ -1228,6 +1236,7 @@ namespace LudoVibe
         public void ShowEmojiBubble(PlayerColor color, int emojiIndex)
         {
             if (!_seats.TryGetValue(color, out var seat) || seat.BubbleAnchor == null) return;
+            SfxManager.Instance?.Play(SfxId.Emoji, 0.08f);
             StartCoroutine(EmojiBubbleRoutine(seat.BubbleAnchor, color == PlayerColor.Yellow || color == PlayerColor.Blue, emojiIndex));
         }
 
@@ -1282,6 +1291,15 @@ namespace LudoVibe
             if (_engine.IsActive && cur != null && !cur.IsBot && !_isAnimating && !_diceTumbling)
             {
                 _turnTimer.Tick(dt, paused: false);
+                if (_turnTimer.IsWarning)
+                {
+                    int sec = Mathf.CeilToInt(_turnTimer.RemainingSeconds);
+                    if (sec != _lastWarnSec && sec > 0 && sec <= 3)
+                    {
+                        _lastWarnSec = sec;
+                        SfxManager.Instance?.Play(SfxId.TimerWarn, 0.02f);
+                    }
+                }
             }
 
             foreach (var kv in _seats)

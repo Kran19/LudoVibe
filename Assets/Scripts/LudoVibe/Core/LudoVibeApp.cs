@@ -390,6 +390,7 @@ namespace LudoVibe
             if (RunState == next) return;
             RunState = next;
             Time.timeScale = next == GameRunState.Paused ? 0f : 1f;
+            SfxManager.Instance?.SetPausedMellow(next == GameRunState.Paused);
             OnRunStateChanged?.Invoke(next);
         }
 
@@ -411,9 +412,15 @@ namespace LudoVibe
                 kv.Value.SetActive(kv.Key == screenId);
 
             if (screenId == ScreenId.Lobby || screenId == ScreenId.Inventory || screenId == ScreenId.Shop)
+            {
                 SetRunState(GameRunState.Title);
+                SfxManager.Instance?.SetMusicTrack(MusicTrack.Lobby);
+            }
             else
+            {
                 SetRunState(GameRunState.Playing);
+                SfxManager.Instance?.SetMusicTrack(MusicTrack.Gameplay);
+            }
         }
 
         private bool _practiceAutoSelected;
@@ -470,7 +477,7 @@ namespace LudoVibe
                 case ModalId.CoinOffer:     Modals.OpenCoinOffer(); break;
                 case ModalId.DailySpin:     Modals.OpenDailySpin(); break;
                 case ModalId.Profile:       Modals.OpenProfile(); break;
-                case ModalId.Settings:      Modals.OpenSettings(IsInGameplayScreen()); break;
+                case ModalId.Settings:      OpenPauseSettings(); break;
             }
         }
 
@@ -876,6 +883,7 @@ namespace LudoVibe
         {
             State.SetArenaTheme(theme);
             LudoView.ApplyTheme(theme);
+            SfxManager.Instance?.Play(SfxId.Equip);
             ShowToast($"Arena Theme: {theme}");
         }
 
