@@ -15,6 +15,15 @@ namespace LudoVibe.Editor
     {
         public const string OutputDir = "Assets/Resources/Art/LudoVibe";
 
+        /// <summary>Custom high-res 3D PNG icons in OutputDir that must never be overwritten by procedural fallbacks.</summary>
+        private static readonly HashSet<string> PreservedCustomArtKeys = new HashSet<string>
+        {
+            "nav_lock",
+            "nav_dice",
+            "nav_home",
+            "nav_shop"
+        };
+
         private struct BakedEntry
         {
             public string Key;
@@ -59,11 +68,17 @@ namespace LudoVibe.Editor
                 LudoArtFactory.ResetCache();
             }
 
-            // 1. Write PNG files to disk (only overwrite when content changed)
+            // 1. Write PNG files to disk (skip preserved custom 3D art if already on disk; otherwise write when changed)
             int written = 0;
+            int preserved = 0;
             foreach (var entry in entries.Values)
             {
                 string path = $"{OutputDir}/{entry.Key}.png";
+                if (PreservedCustomArtKeys.Contains(entry.Key) && File.Exists(path))
+                {
+                    preserved++;
+                    continue;
+                }
                 bool needsWrite = true;
                 if (File.Exists(path))
                 {
@@ -150,7 +165,7 @@ namespace LudoVibe.Editor
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             LudoArtFactory.ResetCache();
 
-            Debug.Log($"[LudoVibe] Baked {entries.Count} art assets to {OutputDir} ({written} PNGs written, {configured} importers configured).");
+            Debug.Log($"[LudoVibe] Baked {entries.Count} art assets to {OutputDir} ({written} PNGs written, {preserved} custom 3D icons preserved, {configured} importers configured).");
         }
 
         private static void GenerateAllUsedArt()

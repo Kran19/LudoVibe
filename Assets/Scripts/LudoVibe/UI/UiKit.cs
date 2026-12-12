@@ -451,13 +451,13 @@ namespace LudoVibe
                 btn.targetGraphic = tabImg;
                 tabImg.gameObject.AddComponent<UiButtonJuice>();
 
-                float iconSz = isActive ? 92f : 74f;
+                float iconSz = isActive ? 116f : 92f;
                 var ic = CreateImage("Icon", rt, iconSpr, Color.white);
-                SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(iconSz, iconSz));
+                SetAnchor(ic.rectTransform, new Vector2(0.5f, isActive ? 0.61f : 0.62f), new Vector2(0.5f, isActive ? 0.61f : 0.62f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(iconSz, iconSz));
                 ic.preserveAspect = true;
 
                 var txt = CreateText("Label", rt, label, isActive ? 24f : 19f, isActive ? Color.white : Palette.Hex("#DDF0FF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
-                SetAnchor(txt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 12f), new Vector2(-8f, 40f));
+                SetAnchor(txt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 10f), new Vector2(-8f, 38f));
 
                 if (topBadgeKind == "NEW")
                 {
@@ -477,7 +477,7 @@ namespace LudoVibe
                     SetAnchor(bt.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(20f, 0f), new Vector2(-38f, -4f));
 
                     var notif = CreateCircularBadge("ShopNotif", rt, "!", 42f, false, 23f);
-                    SetAnchor(notif.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-34f, -28f), new Vector2(42f, 42f));
+                    SetAnchor(notif.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-24f, -24f), new Vector2(42f, 42f));
                 }
 
                 if (isActive) activeTabRt = rt;
