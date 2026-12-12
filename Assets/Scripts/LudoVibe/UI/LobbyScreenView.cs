@@ -157,7 +157,7 @@ namespace LudoVibe
             UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(146f, 146f));
 
             var ic = UiKit.CreateImage("Icon", btn.transform, icon, Color.white);
-            UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, hasTimer ? 0.58f : 0.53f), new Vector2(0.5f, hasTimer ? 0.58f : 0.53f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(92f, 92f));
+            UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, hasTimer ? 0.61f : 0.53f), new Vector2(0.5f, hasTimer ? 0.61f : 0.53f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(hasTimer ? 98f : 108f, hasTimer ? 98f : 108f));
             ic.preserveAspect = true;
 
             timerOut = null;
@@ -200,7 +200,7 @@ namespace LudoVibe
         {
             var btn = UiKit.CreateGlossyButton(name, parent, string.Empty, style, 36f, null);
             var art = UiKit.CreateImage("Art", btn.transform, LudoArtFactory.GetModeArtSprite(artKey), Color.white);
-            UiKit.SetAnchor(art.rectTransform, new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(336f, 284f));
+            UiKit.SetAnchor(art.rectTransform, new Vector2(0.5f, 0.585f), new Vector2(0.5f, 0.585f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(372f, 330f));
             art.preserveAspect = true;
 
             var titleTxt = UiKit.CreateText("Title", btn.transform, title, 42f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);

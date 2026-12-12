@@ -15,13 +15,22 @@ namespace LudoVibe.Editor
     {
         public const string OutputDir = "Assets/Resources/Art/LudoVibe";
 
-        /// <summary>Custom high-res 3D PNG icons in OutputDir that must never be overwritten by procedural fallbacks.</summary>
+        /// <summary>Custom high-res 3D PNG icons &amp; mode illustrations in OutputDir that must never be overwritten by procedural fallbacks.</summary>
         private static readonly HashSet<string> PreservedCustomArtKeys = new HashSet<string>
         {
             "nav_lock",
             "nav_dice",
             "nav_home",
-            "nav_shop"
+            "nav_shop",
+            "icon_spin_mini",
+            "icon_fb_tile",
+            "icon_coinstack",
+            "icon_noads_v3",
+            "icon_coin",
+            "mode_art_v2_ai",
+            "mode_art_v2_local",
+            "mode_art_v2_snake",
+            "mode_art_v2_online"
         };
 
         private struct BakedEntry
