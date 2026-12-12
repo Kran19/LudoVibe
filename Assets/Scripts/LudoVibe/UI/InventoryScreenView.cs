@@ -23,6 +23,7 @@ namespace LudoVibe
         [SerializeField] private RectTransform _tokensTabRt;
         [SerializeField] private RectTransform _diceTabRt;
         [SerializeField] private RectTransform _gridContent;
+        [SerializeField] private UnityEngine.UI.ScrollRect _scrollRect;
 
         private bool _showingDice;
 
@@ -84,11 +85,12 @@ namespace LudoVibe
             glg.cellSize = new Vector2(314f, 386f);
             glg.childAlignment = TextAnchor.UpperCenter;
             _gridContent = content;
+            _scrollRect = scroll;
 
             _bottomNav = UiKit.CreateBottomNavBar(parent, ScreenId.Inventory);
 
             // Populate default 18-token preview grid so Inventory looks 100% rich in Edit Mode too
-            RebuildCards(new PlayerSaveData());
+            RebuildCards(new PlayerSaveData(), resetScroll: true);
         }
 
         public void BindRuntime(LudoVibeApp app)
@@ -113,7 +115,7 @@ namespace LudoVibe
             if (_diceTabImg != null) _diceTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_active" : "inv_tab_idle");
             if (_tokensTabRt != null) _tokensTabRt.sizeDelta = new Vector2(182f, showDice ? 96f : 112f);
             if (_diceTabRt != null) _diceTabRt.sizeDelta = new Vector2(182f, showDice ? 112f : 96f);
-            RebuildCards();
+            RebuildCards(resetScroll: true);
         }
 
         public void Refresh(GameStateManager state)
@@ -121,16 +123,21 @@ namespace LudoVibe
             if (state == null || state.Data == null) return;
             if (_topBar != null && _topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
             if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
-            RebuildCards();
+            RebuildCards(resetScroll: false);
         }
 
-        private void RebuildCards(PlayerSaveData previewOverride = null)
+        private void RebuildCards(PlayerSaveData previewOverride = null, bool resetScroll = false)
         {
             if (_gridContent == null) return;
             if (previewOverride == null && (_app == null || _app.State == null)) return;
 
             for (int i = _gridContent.childCount - 1; i >= 0; i--)
-                UiKit.SafeDestroy(_gridContent.GetChild(i).gameObject);
+            {
+                var child = _gridContent.GetChild(i);
+                child.gameObject.SetActive(false);
+                child.SetParent(null, false);
+                UiKit.SafeDestroy(child.gameObject);
+            }
 
             var data = previewOverride ?? _app.State.Data;
             var state = previewOverride == null ? _app.State : null;
@@ -179,6 +186,24 @@ namespace LudoVibe
                         },
                         state != null ? () => _app.OpenItemPreview(true, capturedId) : (System.Action)null);
                 }
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_gridContent);
+            if (_scrollRect == null) _scrollRect = _gridContent.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            if (resetScroll)
+            {
+                _gridContent.anchoredPosition = Vector2.zero;
+                if (_scrollRect != null)
+                {
+                    _scrollRect.StopMovement();
+                    _scrollRect.verticalNormalizedPosition = 1f;
+                }
+            }
+            else if (_scrollRect != null && _scrollRect.viewport != null)
+            {
+                float maxScroll = Mathf.Max(0f, _gridContent.rect.height - _scrollRect.viewport.rect.height);
+                float clampedY = Mathf.Clamp(_gridContent.anchoredPosition.y, 0f, maxScroll);
+                _gridContent.anchoredPosition = new Vector2(0f, clampedY);
             }
         }
 

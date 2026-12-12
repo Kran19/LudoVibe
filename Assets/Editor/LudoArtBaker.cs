@@ -30,12 +30,13 @@ namespace LudoVibe.Editor
             "mode_art_v2_ai",
             "mode_art_v2_local",
             "mode_art_v2_snake",
-            "mode_art_v2_online",
-            "tok_v2_pin_Red",
-            "tok_v2_pin_Green",
-            "tok_v2_pin_Yellow",
-            "tok_v2_pin_Blue"
+            "mode_art_v2_online"
         };
+
+        private static bool IsPreservedCustomArt(string key) =>
+            PreservedCustomArtKeys.Contains(key) ||
+            key.StartsWith("tok_v2_", StringComparison.Ordinal) ||
+            key.StartsWith("dice_v2_", StringComparison.Ordinal);
 
         private struct BakedEntry
         {
@@ -87,7 +88,7 @@ namespace LudoVibe.Editor
             foreach (var entry in entries.Values)
             {
                 string path = $"{OutputDir}/{entry.Key}.png";
-                if (PreservedCustomArtKeys.Contains(entry.Key) && File.Exists(path))
+                if (IsPreservedCustomArt(entry.Key) && File.Exists(path))
                 {
                     preserved++;
                     continue;
