@@ -35,6 +35,7 @@ namespace LudoVibe.Tests
 
             // Never contact UGS from tests: no Cloud Save load/merge/sync, no Remote Config refresh
             LudoVibeApp.SuppressLiveServicesForTests = true;
+            LudoVibeApp.PersistenceFrozenForTests = false;
 
             Time.timeScale = 1f;
             var op = SceneManager.LoadSceneAsync("Assets/Scenes/Main.unity", LoadSceneMode.Single);
@@ -92,7 +93,11 @@ namespace LudoVibe.Tests
             else PlayerPrefs.DeleteKey(RecoveryKey);
 
             PlayerPrefs.Save();
-            LudoVibeApp.SuppressLiveServicesForTests = false;
+            // Keep the restored PlayerPrefs safe: exiting Play Mode after the last test fires OnApplicationQuit,
+            // which would otherwise save the in-memory test state over the developer's restored data.
+            LudoVibeApp.PersistenceFrozenForTests = true;
+            // Stays true until Play Mode exits; LudoVibeApp.ResetStatics clears both flags on the next Play session.
+            LudoVibeApp.SuppressLiveServicesForTests = true;
             yield return null;
         }
 
@@ -621,6 +626,177 @@ namespace LudoVibe.Tests
             yield return null;
             Assert.AreEqual(ScreenId.Ludo, _app.ActiveScreen);
             Assert.IsTrue(_app.LudoView.CanAcceptRollInput);
+        }
+
+        // ==================== FREE PRACTICE MODE ====================
+
+        private IEnumerator WaitForFade()
+        {
+            float waited = 0f;
+            while (_app.Transitions.IsTransitioning && waited < 2f) { waited += Time.unscaledDeltaTime; yield return null; }
+        }
+
+        private T InSetup<T>(string relPath) where T : Component =>
+            _app.Modals.transform.Find("ModalBackdrop/ModalHost/Modal_MatchSetup/" + relPath)?.GetComponent<T>();
+
+        private T InVictory<T>(string relPath) where T : Component =>
+            _app.Modals.transform.Find("ModalBackdrop/ModalHost/Modal_Victory/" + relPath)?.GetComponent<T>();
+
+        private void ForceLudoLocalOwnerWin()
+        {
+            var eng = _app.LudoView.Engine;
+            Assert.IsTrue(eng.CurrentPlayer.IsLocalOwner, "Local owner should hold the first turn");
+            eng.CurrentPlayer.Tokens = new[] { 56, 56, 56, 55 };
+            Assert.IsTrue(eng.ExecuteRoll(1).Valid);
+            Assert.IsTrue(eng.ExecuteMove(3).WonMatch);
+            _app.OnMatchFinished(eng.MatchId, eng.LastConfig.Mode, eng.BuildFinalRankings(eng.Players[0]));
+        }
+
+        [UnityTest]
+        public IEnumerator BrokePlayer_DefaultsToPractice_PlaysFullMatchWithNoCoinOrStatChange()
+        {
+            _app.State.Data.Coins = 0;
+            _app.OpenSetup(GameMode.VsComputer);
+            yield return null;
+
+            Assert.AreEqual("PRACTICE MATCH", InSetup<TextMeshProUGUI>("SetupTitle").text);
+            Assert.AreEqual("PRACTICE", InSetup<TextMeshProUGUI>("SetupCard/FeeRow/FeeVal/Txt").text);
+            Assert.AreEqual("Practice: no coins won or lost", InSetup<TextMeshProUGUI>("SetupCard/PotInfo").text);
+            Assert.IsNull(InSetup<Button>("SetupCard/Get500Btn"), "No coin prompt should appear for a free match");
+
+            InSetup<Button>("StartMatchBtn").onClick.Invoke();
+            yield return WaitForFade();
+
+            var eng = _app.LudoView.Engine;
+            Assert.AreEqual(ScreenId.Ludo, _app.ActiveScreen, "A broke player must be able to start a match");
+            Assert.IsTrue(eng.IsActive);
+            Assert.IsTrue(eng.LastConfig.IsPractice);
+            Assert.AreEqual(0, eng.PotPrize);
+            Assert.AreEqual(0, _app.State.Data.Coins);
+
+            ForceLudoLocalOwnerWin();
+            yield return null;
+
+            Assert.AreEqual(ModalId.Victory, _app.Modals.ActiveModal);
+            Assert.AreEqual("PRACTICE WIN!", InVictory<TextMeshProUGUI>("VictoryRibbon/Title").text);
+            Assert.AreEqual("PRACTICE", InVictory<TextMeshProUGUI>("VictoryCard/PodiumList/Rank_0/Reward").text);
+            Assert.IsNull(InVictory<Button>("VicBtns/DoubleRewardBtn"), "Practice must not offer a 2X multiplier");
+            Assert.AreEqual(0, _app.State.Data.Coins, "Practice must never award coins");
+            Assert.AreEqual(0, _app.State.Data.Wins, "Practice must not count toward Wins");
+            Assert.AreEqual(0, _app.State.Data.Matches, "Practice must not count toward Matches");
+
+            // Once the player can afford a paid match again, the auto-selected Practice reverts
+            _app.Modals.Close(true);
+            _app.State.Data.Coins = 5000;
+            _app.OpenSetup(GameMode.VsComputer);
+            yield return null;
+            Assert.AreEqual("CLASSIC MATCH", InSetup<TextMeshProUGUI>("SetupTitle").text);
+            Assert.IsFalse(_app.SetupConfig.IsPractice);
+        }
+
+        [UnityTest]
+        public IEnumerator PracticeRematch_ChargesNothingAndStaysPractice()
+        {
+            _app.State.Data.Coins = 0;
+            _app.OpenSetup(GameMode.VsComputer);
+            yield return null;
+            InSetup<Button>("StartMatchBtn").onClick.Invoke();
+            yield return WaitForFade();
+            string firstId = _app.LudoView.Engine.MatchId;
+
+            _app.RestartActiveMatch();
+            yield return WaitForFade();
+
+            Assert.AreEqual(ScreenId.Ludo, _app.ActiveScreen, "A broke player's rematch must not bounce to the Lobby");
+            Assert.AreNotEqual(firstId, _app.LudoView.Engine.MatchId);
+            Assert.IsTrue(_app.LudoView.Engine.LastConfig.IsPractice);
+            Assert.IsTrue(_app.Transactions.FindTransaction(_app.LudoView.Engine.MatchId).IsPractice);
+            Assert.AreEqual(0, _app.State.Data.Coins);
+        }
+
+        [UnityTest]
+        public IEnumerator ManualPractice_MinusAtLowestFeeEntersPractice_PlusLeaves()
+        {
+            _app.State.Data.Coins = 5000;
+            _app.SetupConfig.FeeIndex = 0;
+            _app.OpenSetup(GameMode.LocalMultiplayer);
+            yield return null;
+            Assert.AreEqual("LOCAL MULTIPLAYER", InSetup<TextMeshProUGUI>("SetupTitle").text);
+
+            InSetup<Button>("SetupCard/FeeRow/FeeMinus").onClick.Invoke();
+            yield return null;
+            Assert.AreEqual("LOCAL PRACTICE", InSetup<TextMeshProUGUI>("SetupTitle").text);
+            Assert.AreEqual("PRACTICE", InSetup<TextMeshProUGUI>("SetupCard/FeeRow/FeeVal/Txt").text);
+
+            // A manual Practice choice is kept even though the player can afford paid matches
+            _app.Modals.Close(true);
+            _app.OpenSetup(GameMode.LocalMultiplayer);
+            yield return null;
+            Assert.AreEqual("LOCAL PRACTICE", InSetup<TextMeshProUGUI>("SetupTitle").text);
+
+            InSetup<Button>("SetupCard/FeeRow/FeePlus").onClick.Invoke();
+            yield return null;
+            Assert.AreEqual("LOCAL MULTIPLAYER", InSetup<TextMeshProUGUI>("SetupTitle").text);
+            Assert.AreEqual("100", InSetup<TextMeshProUGUI>("SetupCard/FeeRow/FeeVal/Txt").text);
+        }
+
+        [UnityTest]
+        public IEnumerator PracticeSnake_WorksWithLiveOpsDisabledAndZeroCoins()
+        {
+            _app.State.Data.Coins = 0;
+            _app.State.SetLiveOpsEnabled(false);
+            _app.OpenSetup(GameMode.SnakeLadder);
+            yield return null;
+            Assert.AreEqual("SNAKE PRACTICE", InSetup<TextMeshProUGUI>("SetupTitle").text);
+
+            InSetup<Button>("StartMatchBtn").onClick.Invoke();
+            yield return WaitForFade();
+
+            var eng = _app.SnakeView.Engine;
+            Assert.AreEqual(ScreenId.SnakeLadder, _app.ActiveScreen);
+            Assert.IsTrue(eng.IsActive);
+            Assert.IsTrue(eng.LastIsPractice);
+            Assert.AreEqual(0, eng.PotPrize);
+
+            eng.Players[0].Tile = 99;
+            var win = eng.ExecuteRollAndResolve(1);
+            Assert.IsTrue(win.WonMatch);
+            _app.OnMatchFinished(eng.MatchId, GameMode.SnakeLadder, eng.BuildFinalRankings());
+            yield return null;
+
+            Assert.AreEqual("PRACTICE WIN!", InVictory<TextMeshProUGUI>("VictoryRibbon/Title").text);
+            Assert.AreEqual(0, _app.State.Data.Coins);
+            Assert.AreEqual(0, _app.State.Data.Matches);
+        }
+
+        [UnityTest]
+        public IEnumerator InterruptedPracticeMatch_ResumesAsPracticeAndStillPaysNothing()
+        {
+            _app.State.Data.Coins = 0;
+            _app.OpenSetup(GameMode.VsComputer);
+            yield return null;
+            InSetup<Button>("StartMatchBtn").onClick.Invoke();
+            yield return WaitForFade();
+
+            string id = _app.LudoView.Engine.MatchId;
+            _app.LudoView.Engine.Players[0].Tokens[0] = 12;
+            _app.PersistActiveMatchSnapshot();
+            _app.State.Save();
+
+            var reload = SceneManager.LoadSceneAsync("Assets/Scenes/Main.unity", LoadSceneMode.Single);
+            while (!reload.isDone) yield return null;
+            yield return null;
+            _app = LudoVibeApp.Instance;
+
+            Assert.AreEqual(ScreenId.Ludo, _app.ActiveScreen);
+            Assert.AreEqual(id, _app.LudoView.Engine.MatchId);
+            Assert.IsTrue(_app.LudoView.Engine.LastConfig.IsPractice, "Practice flag must survive recovery");
+            Assert.AreEqual(12, _app.LudoView.Engine.Players[0].Tokens[0]);
+
+            ForceLudoLocalOwnerWin();
+            yield return null;
+            Assert.AreEqual(0, _app.State.Data.Coins, "A recovered practice match must still pay nothing");
+            Assert.AreEqual(0, _app.State.Data.Wins);
         }
     }
 }

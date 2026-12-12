@@ -67,6 +67,7 @@ namespace LudoVibe
         public bool LastVsAi;
         public int LastEntryFee;
         public PlayerColor LastHumanColor;
+        public bool LastIsPractice;
         public int TurnNumber;
         public int StateVersion;
         public SnakeLadderRuleSet RuleSet;
@@ -106,6 +107,7 @@ namespace LudoVibe
         public bool LastVsAi { get; private set; } = true;
         public int LastEntryFee { get; private set; } = 250;
         public PlayerColor LastHumanColor { get; private set; } = PlayerColor.Red;
+        public bool LastIsPractice { get; private set; }
         public int TurnNumber { get; private set; }
         public int StateVersion { get; private set; }
         public SnakeLadderRuleSet RuleSet { get; private set; } = SnakeLadderRuleSet.CreateDefault();
@@ -125,12 +127,15 @@ namespace LudoVibe
             int humanAvatar,
             PlayerColor humanColor = PlayerColor.Red,
             SnakeLadderRuleSet ruleSet = null,
-            string matchId = null)
+            string matchId = null,
+            bool isPractice = false)
         {
             RuleSet = (ruleSet ?? SnakeLadderRuleSet.CreateDefault()).Clone();
             MatchId = string.IsNullOrEmpty(matchId) ? Guid.NewGuid().ToString("N") : matchId;
             LastPlayerCount = Mathf.Clamp(playerCount, 2, 4);
             LastVsAi = vsAi;
+            LastIsPractice = isPractice;
+            if (isPractice) entryFee = 0; // Practice never has a fee or a pot
             LastEntryFee = entryFee;
             LastHumanColor = humanColor;
             IsActive = true;
@@ -372,6 +377,7 @@ namespace LudoVibe
                 LastVsAi = LastVsAi,
                 LastEntryFee = LastEntryFee,
                 LastHumanColor = LastHumanColor,
+                LastIsPractice = LastIsPractice,
                 TurnNumber = TurnNumber,
                 StateVersion = StateVersion,
                 RuleSet = RuleSet.Clone(),
@@ -397,6 +403,7 @@ namespace LudoVibe
             LastVsAi = snap.LastVsAi;
             LastEntryFee = snap.LastEntryFee;
             LastHumanColor = snap.LastHumanColor;
+            LastIsPractice = snap.LastIsPractice;
             TurnNumber = Mathf.Max(1, snap.TurnNumber);
             StateVersion = Mathf.Max(1, snap.StateVersion);
 

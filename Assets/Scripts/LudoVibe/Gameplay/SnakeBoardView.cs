@@ -151,7 +151,9 @@ namespace LudoVibe
                 _topBar,
                 onBack: () => _app.OpenPauseSettings(),
                 onProfileClick: null,
-                onCoinClick: () => _app.ShowToast($"Snake & Ladder Pot: {_engine.PotPrize:N0} Coins!"),
+                onCoinClick: () => _app.ShowToast(_engine.LastIsPractice
+                    ? "Practice match: no coins won or lost."
+                    : $"Snake & Ladder Pot: {_engine.PotPrize:N0} Coins!"),
                 onSettingsClick: () => _app.OpenPauseSettings());
 
             if (_diceBtn != null)
@@ -241,7 +243,7 @@ namespace LudoVibe
             }
         }
 
-        public void StartMatch(int playerCount, bool vsAi, int entryFee, PlayerColor humanColor = PlayerColor.Red, string matchId = null, SnakeLadderRuleSet ruleSet = null)
+        public void StartMatch(int playerCount, bool vsAi, int entryFee, PlayerColor humanColor = PlayerColor.Red, string matchId = null, SnakeLadderRuleSet ruleSet = null, bool isPractice = false)
         {
             StopAllCoroutines();
             _turnRoutine = null;
@@ -252,7 +254,7 @@ namespace LudoVibe
             _validator.Reset();
             _turnTimer.Stop();
 
-            _engine.StartMatch(playerCount, vsAi, entryFee, _app.State.Data.PlayerName, _app.State.Data.AvatarIndex, humanColor, ruleSet, matchId);
+            _engine.StartMatch(playerCount, vsAi, entryFee, _app.State.Data.PlayerName, _app.State.Data.AvatarIndex, humanColor, ruleSet, matchId, isPractice);
 
             for (int i = 0; i < 4; i++)
             {
@@ -347,7 +349,7 @@ namespace LudoVibe
 
         public void RestartMatch()
         {
-            StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee, _engine.LastHumanColor);
+            StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee, _engine.LastHumanColor, null, null, _engine.LastIsPractice);
         }
 
         public void StopMatch()

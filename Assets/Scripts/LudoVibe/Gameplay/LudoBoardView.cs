@@ -211,7 +211,9 @@ namespace LudoVibe
                 _topBar,
                 onBack: () => _app.OpenPauseSettings(),
                 onProfileClick: null,
-                onCoinClick: () => _app.ShowToast($"Pot Prize: {_engine.PotPrize:N0} Coins!"),
+                onCoinClick: () => _app.ShowToast(_engine.LastConfig != null && _engine.LastConfig.IsPractice
+                    ? "Practice match: no coins won or lost."
+                    : $"Pot Prize: {_engine.PotPrize:N0} Coins!"),
                 onSettingsClick: () => _app.OpenPauseSettings());
 
             if (_diceBtn != null)

@@ -132,6 +132,7 @@ namespace LudoVibe
         public long CreatedUtcTicks;
         public long SettledUtcTicks;
         public int AwardedCoins;
+        public bool IsPractice;
     }
 
     [Serializable]
@@ -183,7 +184,10 @@ namespace LudoVibe
         public int FeeIndex = 2;
         public int SkinOffset = 0;
 
-        public int EntryFee => GameCatalog.EntryFees[Mathf.Clamp(FeeIndex, 0, GameCatalog.EntryFees.Length - 1)];
+        /// <summary>Free Practice: 0 entry fee, no pot, no coin rewards, and no win/match stats.</summary>
+        public bool IsPractice;
+
+        public int EntryFee => IsPractice ? 0 : GameCatalog.EntryFees[Mathf.Clamp(FeeIndex, 0, GameCatalog.EntryFees.Length - 1)];
     }
 
     public sealed class MatchRankingEntry
@@ -199,6 +203,7 @@ namespace LudoVibe
     public static class GameCatalog
     {
         public static readonly int[] EntryFees = { 100, 250, 500, 1000, 2500, 5000 };
+        public static int MinimumEntryFee => EntryFees[0];
 
         public static readonly (int Coins, int AdsNeeded)[] RewardRushTiers =
         {

@@ -137,6 +137,7 @@ namespace LudoVibe
         public int PlayerCount;
         public PlayerColor HumanColor;
         public int FeeIndex;
+        public bool IsPractice;
         public int PotPrize;
         public bool IsActive;
         public LudoPhase Phase;
@@ -266,7 +267,8 @@ namespace LudoVibe
                 PlayerCount = Mathf.Clamp(cfg.PlayerCount, 2, 4),
                 HumanColor = cfg.HumanColor,
                 FeeIndex = cfg.FeeIndex,
-                SkinOffset = cfg.SkinOffset
+                SkinOffset = cfg.SkinOffset,
+                IsPractice = cfg.IsPractice
             };
 
             MatchId = string.IsNullOrEmpty(matchId) ? Guid.NewGuid().ToString("N") : matchId;
@@ -800,6 +802,7 @@ namespace LudoVibe
                 PlayerCount = Players.Count,
                 HumanColor = LastConfig != null ? LastConfig.HumanColor : PlayerColor.Red,
                 FeeIndex = LastConfig != null ? LastConfig.FeeIndex : 0,
+                IsPractice = LastConfig != null && LastConfig.IsPractice,
                 PotPrize = PotPrize,
                 IsActive = IsActive,
                 Phase = Phase,
@@ -828,7 +831,8 @@ namespace LudoVibe
                 Mode = snap.Mode,
                 PlayerCount = Mathf.Clamp(snap.PlayerCount, 2, 4),
                 HumanColor = snap.HumanColor,
-                FeeIndex = snap.FeeIndex
+                FeeIndex = snap.FeeIndex,
+                IsPractice = snap.IsPractice
             };
             PotPrize = snap.PotPrize;
             IsActive = snap.IsActive;

@@ -14,7 +14,20 @@ namespace LudoVibe
         public static LudoVibeApp Instance { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => Instance = null;
+        private static void ResetStatics()
+        {
+            Instance = null;
+            // Runs once at the start of every Play session (before any test SetUp), so test-only flags can never
+            // leak into a normal Play session even when domain reload is disabled.
+            SuppressLiveServicesForTests = false;
+            PersistenceFrozenForTests = false;
+        }
+
+        /// <summary>
+        /// When true, OnApplicationPause/OnApplicationQuit skip saving. Set ONLY by PlayMode test teardown after it
+        /// has restored the developer's original PlayerPrefs, so exiting Play Mode cannot overwrite them with test state.
+        /// </summary>
+        public static bool PersistenceFrozenForTests { get; set; }
 
         [SerializeField] private Canvas rootCanvas;
         [SerializeField] private RectTransform portraitViewport;
@@ -238,7 +251,7 @@ namespace LudoVibe
 
         private void OnApplicationPause(bool pauseStatus)
         {
-            if (pauseStatus)
+            if (pauseStatus && !PersistenceFrozenForTests)
             {
                 PersistActiveMatchSnapshot();
                 State?.Save();
@@ -247,6 +260,7 @@ namespace LudoVibe
 
         private void OnApplicationQuit()
         {
+            if (PersistenceFrozenForTests) return;
             PersistActiveMatchSnapshot();
             State?.Save();
         }
@@ -402,11 +416,39 @@ namespace LudoVibe
                 SetRunState(GameRunState.Playing);
         }
 
+        private bool _practiceAutoSelected;
+
+        public MatchSetupConfig SetupConfig => _setupConfig;
+
         public void OpenSetup(GameMode mode)
         {
             _setupConfig.Mode = mode;
+            PrepareSetupConfig();
             Modals.OpenMatchSetup(_setupConfig);
         }
+
+        /// <summary>
+        /// A player who cannot afford the cheapest paid match is defaulted to Free Practice so they are never
+        /// stuck. If Practice was only auto-selected and they can now afford a paid match, it is switched back.
+        /// A Practice choice the player made manually is always left alone.
+        /// </summary>
+        private void PrepareSetupConfig()
+        {
+            bool canAffordPaid = State.Data.Coins >= GameCatalog.MinimumEntryFee;
+            if (!canAffordPaid && !_setupConfig.IsPractice)
+            {
+                _setupConfig.IsPractice = true;
+                _practiceAutoSelected = true;
+            }
+            else if (canAffordPaid && _practiceAutoSelected)
+            {
+                _setupConfig.IsPractice = false;
+                _practiceAutoSelected = false;
+            }
+        }
+
+        /// <summary>Called by the setup modal when the player changes the fee by hand.</summary>
+        public void NotifySetupFeeChangedManually() => _practiceAutoSelected = false;
 
         public void OpenModal(ModalId id)
         {
@@ -419,7 +461,7 @@ namespace LudoVibe
 
             switch (id)
             {
-                case ModalId.MatchSetup:    Modals.OpenMatchSetup(_setupConfig); break;
+                case ModalId.MatchSetup:    PrepareSetupConfig(); Modals.OpenMatchSetup(_setupConfig); break;
                 case ModalId.RewardRush:    Modals.OpenRewardRush(); break;
                 case ModalId.DailyRewards:  Modals.OpenDailyRewards(); break;
                 case ModalId.DiwaliSpecial: Modals.OpenDiwaliSpecial(); break;
@@ -456,7 +498,7 @@ namespace LudoVibe
             if (Transitions != null && Transitions.IsTransitioning) return;
 
             int fee = cfg.EntryFee;
-            if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err))
+            if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err, null, cfg.IsPractice))
             {
                 SfxManager.Instance?.Play(SfxId.Invalid);
                 ShowToast(err ?? "Not enough coins! Tap GET +500 or lower Entry Fee.");
@@ -473,7 +515,8 @@ namespace LudoVibe
                 PlayerCount = cfg.PlayerCount,
                 HumanColor = cfg.HumanColor,
                 FeeIndex = cfg.FeeIndex,
-                SkinOffset = cfg.SkinOffset
+                SkinOffset = cfg.SkinOffset,
+                IsPractice = cfg.IsPractice
             };
 
             Transitions.CrossFade(() =>
@@ -482,7 +525,7 @@ namespace LudoVibe
                 if (capturedCfg.Mode == GameMode.SnakeLadder)
                 {
                     ShowScreenImmediate(ScreenId.SnakeLadder);
-                    SnakeView.StartMatch(capturedCfg.PlayerCount, true, fee, capturedCfg.HumanColor, tx.MatchId);
+                    SnakeView.StartMatch(capturedCfg.PlayerCount, true, fee, capturedCfg.HumanColor, tx.MatchId, null, capturedCfg.IsPractice);
                 }
                 else
                 {
@@ -494,8 +537,11 @@ namespace LudoVibe
                 {
                     ["mode"] = capturedCfg.Mode.ToString(),
                     ["players"] = capturedCfg.PlayerCount,
-                    ["entry_fee"] = fee
+                    ["entry_fee"] = fee,
+                    ["practice"] = capturedCfg.IsPractice
                 });
+                if (capturedCfg.IsPractice)
+                    ShowToast("Practice match: no coins won or lost.");
                 RefreshAllViews();
             }, blockInput: true);
         }
@@ -554,8 +600,9 @@ namespace LudoVibe
                 int fee = SnakeView.Engine.LastEntryFee;
                 bool vsAi = SnakeView.Engine.LastVsAi;
                 var hCol = SnakeView.Engine.LastHumanColor;
+                bool practice = SnakeView.Engine.LastIsPractice;
 
-                if (!Transactions.BeginMatchEntry(GameMode.SnakeLadder, players, fee, out var tx, out string err))
+                if (!Transactions.BeginMatchEntry(GameMode.SnakeLadder, players, fee, out var tx, out string err, null, practice))
                 {
                     SfxManager.Instance?.Play(SfxId.Invalid);
                     ShowToast(err ?? "Not enough coins for rematch!");
@@ -567,13 +614,13 @@ namespace LudoVibe
                 ActiveMatchId = tx.MatchId;
                 SetRunState(GameRunState.Playing);
                 ShowScreenImmediate(ScreenId.SnakeLadder);
-                SnakeView.StartMatch(players, vsAi, fee, hCol, tx.MatchId);
+                SnakeView.StartMatch(players, vsAi, fee, hCol, tx.MatchId, null, practice);
             }
             else
             {
                 var cfg = LudoView.Engine.LastConfig ?? _setupConfig;
                 int fee = cfg.EntryFee;
-                if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err))
+                if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err, null, cfg.IsPractice))
                 {
                     SfxManager.Instance?.Play(SfxId.Invalid);
                     ShowToast(err ?? "Not enough coins for rematch!");

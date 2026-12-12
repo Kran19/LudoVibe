@@ -164,7 +164,9 @@ namespace LudoVibe
             UiKit.SetAnchor(hero.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -52f), new Vector2(226f, 190f));
             hero.preserveAspect = true;
 
-            string titleStr = cfg.Mode == GameMode.VsComputer ? "CLASSIC MATCH" : cfg.Mode == GameMode.LocalMultiplayer ? "LOCAL MULTIPLAYER" : "SNAKE & LADDER";
+            string titleStr = cfg.IsPractice
+                ? (cfg.Mode == GameMode.VsComputer ? "PRACTICE MATCH" : cfg.Mode == GameMode.LocalMultiplayer ? "LOCAL PRACTICE" : "SNAKE PRACTICE")
+                : (cfg.Mode == GameMode.VsComputer ? "CLASSIC MATCH" : cfg.Mode == GameMode.LocalMultiplayer ? "LOCAL MULTIPLAYER" : "SNAKE & LADDER");
             var title = UiKit.CreateText("SetupTitle", box, titleStr, 60f, Palette.Hex("#FFE46B"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
             UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -240f), new Vector2(0, 74f));
 
@@ -297,7 +299,10 @@ namespace LudoVibe
 
             var minus = UiKit.CreateGlossyButton("FeeMinus", feeRow, "-", "green", 48f, () =>
             {
-                cfg.FeeIndex = Mathf.Max(0, cfg.FeeIndex - 1);
+                // Below the cheapest paid fee is Free Practice
+                if (cfg.FeeIndex <= 0) cfg.IsPractice = true;
+                else cfg.FeeIndex = Mathf.Max(0, cfg.FeeIndex - 1);
+                _app.NotifySetupFeeChangedManually();
                 OpenMatchSetup(cfg);
             });
             UiKit.SetAnchor(minus.GetComponent<RectTransform>(), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(92f, 92f));
@@ -308,17 +313,27 @@ namespace LudoVibe
             UiKit.SetAnchor(fCoin.rectTransform, new Vector2(0.24f, 0.5f), new Vector2(0.24f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(50f, 50f));
             var feeTxt = UiKit.CreateText("Txt", feeBox.transform, $"{cfg.EntryFee:N0}", 38f, Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(feeTxt.rectTransform, new Vector2(0.38f, 0), new Vector2(0.96f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            if (cfg.IsPractice)
+            {
+                fCoin.gameObject.SetActive(false);
+                feeTxt.text = "PRACTICE";
+                feeTxt.fontSize = 32f;
+                feeTxt.alignment = TextAlignmentOptions.Center;
+                UiKit.SetAnchor(feeTxt.rectTransform, new Vector2(0.04f, 0), new Vector2(0.96f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            }
 
             var plus = UiKit.CreateGlossyButton("FeePlus", feeRow, "+", "green", 48f, () =>
             {
-                cfg.FeeIndex = Mathf.Min(GameCatalog.EntryFees.Length - 1, cfg.FeeIndex + 1);
+                if (cfg.IsPractice) cfg.IsPractice = false; // Back up to the cheapest paid fee
+                else cfg.FeeIndex = Mathf.Min(GameCatalog.EntryFees.Length - 1, cfg.FeeIndex + 1);
+                _app.NotifySetupFeeChangedManually();
                 OpenMatchSetup(cfg);
             });
             UiKit.SetAnchor(plus.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(92f, 92f));
 
             if (_app.State.Data.Coins < cfg.EntryFee)
             {
-                var warn = UiKit.CreateText("LowWarn", card.transform, "Not Enough Coins!", 30f, Palette.Hex("#FF4D64"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                var warn = UiKit.CreateText("LowWarn", card.transform, "Not Enough Coins! Try Free Practice", 26f, Palette.Hex("#FF4D64"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
                 UiKit.SetAnchor(warn.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -810f), new Vector2(520f, 44f));
                 var get500 = UiKit.CreateGlossyButton("Get500Btn", card.transform, string.Empty, "blue", 28f, () =>
                 {
@@ -332,7 +347,10 @@ namespace LudoVibe
             }
             else
             {
-                var potInfo = UiKit.CreateText("PotInfo", card.transform, $"Winner Pot: {cfg.EntryFee * cfg.PlayerCount:N0} Coins", 30f, Palette.HighlightGreen, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                string potStr = cfg.IsPractice
+                    ? "Practice: no coins won or lost"
+                    : $"Winner Pot: {cfg.EntryFee * cfg.PlayerCount:N0} Coins";
+                var potInfo = UiKit.CreateText("PotInfo", card.transform, potStr, 30f, Palette.HighlightGreen, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
                 UiKit.SetAnchor(potInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -836f), new Vector2(720f, 52f));
             }
 
@@ -1284,9 +1302,15 @@ namespace LudoVibe
             var box = PrepareModalBox(ModalId.Victory, 920f, 1180f);
 
             bool humanWon = rankings != null && rankings.Count > 0 && rankings[0].IsHuman;
-            string ribbonTitle = humanWon
-                ? (mode == GameMode.LocalMultiplayer ? $"{rankings[0].Name} WINS!" : "VICTORY!")
-                : "MATCH COMPLETE";
+            var vTx = string.IsNullOrEmpty(matchId) ? null : _app.Transactions.FindTransaction(matchId);
+            bool isPractice = vTx != null && vTx.IsPractice;
+            string ribbonTitle;
+            if (humanWon && mode == GameMode.LocalMultiplayer)
+                ribbonTitle = $"{rankings[0].Name} WINS!";
+            else if (isPractice)
+                ribbonTitle = humanWon ? "PRACTICE WIN!" : "PRACTICE COMPLETE";
+            else
+                ribbonTitle = humanWon ? "VICTORY!" : "MATCH COMPLETE";
             var ribbon = UiKit.CreateRedRibbon("VictoryRibbon", box, ribbonTitle, 840f, 138f, mode == GameMode.LocalMultiplayer ? 42f : 52f);
             UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(840f, 138f));
 
@@ -1323,7 +1347,12 @@ namespace LudoVibe
                 var nm = UiKit.CreateText("Name", row.transform, r.Name, 36f, i == 0 ? Palette.GoldSoft : Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
                 UiKit.SetAnchor(nm.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(202f, 0f), new Vector2(-460f, 64f));
 
-                if (i == 0)
+                if (i == 0 && isPractice)
+                {
+                    var rw = UiKit.CreateText("Reward", row.transform, "PRACTICE", 26f, Palette.GoldBright, TextAlignmentOptions.Right, FontStyles.Bold, TextStroke.Small);
+                    UiKit.SetAnchor(rw.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24f, 0f), new Vector2(190f, 64f));
+                }
+                else if (i == 0)
                 {
                     var rc = UiKit.CreateImage("Coin", row.transform, LudoArtFactory.GetCoinSprite(), Color.white);
                     UiKit.SetAnchor(rc.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-176f, 0f), new Vector2(52f, 52f));

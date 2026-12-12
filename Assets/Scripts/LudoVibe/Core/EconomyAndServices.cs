@@ -294,12 +294,14 @@ namespace LudoVibe
             int entryFee,
             out MatchTransactionRecord record,
             out string error,
-            string explicitMatchId = null)
+            string explicitMatchId = null,
+            bool isPractice = false)
         {
             record = null;
             error = null;
             int clampedPlayers = Mathf.Clamp(playerCount, 2, 4);
-            int fee = Mathf.Max(0, entryFee);
+            // Practice matches never charge an entry fee, whatever fee the caller passes
+            int fee = isPractice ? 0 : Mathf.Max(0, entryFee);
 
             if (fee > 0 && _state.Data.Coins < fee)
             {
@@ -332,7 +334,8 @@ namespace LudoVibe
                 EntryFee = fee,
                 PotPrize = fee * clampedPlayers,
                 Status = MatchTransactionStatus.PendingEntry,
-                CreatedUtcTicks = _utcNow().Ticks
+                CreatedUtcTicks = _utcNow().Ticks,
+                IsPractice = isPractice
             };
 
             _state.Data.MatchTransactions ??= new List<MatchTransactionRecord>();
@@ -410,10 +413,17 @@ namespace LudoVibe
             tx.RewardTransactionId = rewardTxId;
             tx.SettledUtcTicks = _utcNow().Ticks;
             tx.Status = localOwnerWon ? MatchTransactionStatus.SettledWin : MatchTransactionStatus.SettledLoss;
-            tx.AwardedCoins = localOwnerWon ? tx.PotPrize : 0;
+            // Practice: never award coins (pot is always 0) and never touch Wins/Matches
+            tx.AwardedCoins = (localOwnerWon && !tx.IsPractice) ? tx.PotPrize : 0;
             awardedCoins = tx.AwardedCoins;
 
             if (ActiveMatchId == matchId) ActiveMatchId = string.Empty;
+
+            if (tx.IsPractice)
+            {
+                _state.Save();
+                return true;
+            }
 
             _state.RecordMatchResult(localOwnerWon);
             if (awardedCoins > 0)
