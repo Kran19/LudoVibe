@@ -501,16 +501,53 @@ namespace LudoVibe
                     float ox = 0f, oy = 0f, scale = 1f;
                     if (n > 1)
                     {
-                        scale = n == 2 ? 0.84f : 0.74f;
-                        float ang = (idx / (float)n) * Mathf.PI * 2f;
-                        ox = Mathf.Cos(ang) * 0.18f;
-                        oy = Mathf.Sin(ang) * 0.16f;
+                        if (prog == 56)
+                        {
+                            // Fan multiple finished tokens cleanly along the base of their own colored finish triangle
+                            scale = n == 2 ? 0.82f : 0.70f;
+                            float spread = (idx - (n - 1) * 0.5f) * 0.34f;
+                            if (tw.Color == PlayerColor.Green || tw.Color == PlayerColor.Blue) oy = spread;
+                            else ox = spread;
+                        }
+                        else if (n == 2)
+                        {
+                            scale = 0.72f;
+                            ox = idx == 0 ? -0.20f : 0.20f;
+                        }
+                        else if (n == 3)
+                        {
+                            scale = 0.64f;
+                            if (idx == 0) { ox = -0.20f; oy = -0.14f; }
+                            else if (idx == 1) { ox = 0.20f; oy = -0.14f; }
+                            else { ox = 0f; oy = 0.20f; }
+                        }
+                        else
+                        {
+                            scale = 0.58f;
+                            ox = (idx % 2 == 0) ? -0.20f : 0.20f;
+                            oy = (idx < 2) ? -0.18f : 0.18f;
+                        }
                     }
 
                     float normX = (rc.y + ox) / 15f;
                     float normY = 1f - (rc.x + oy) / 15f;
                     Vector2 pos = new Vector2(normX * boardSize - halfBoard, normY * boardSize - halfBoard);
-                    Vector2 sz = prog == -1 ? new Vector2(84f, 84f) : new Vector2(74f, 74f);
+                    Vector2 sz;
+                    if (prog == -1)
+                    {
+                        // Fit cleanly inside the 88x88 colored yard dot with grounded tip
+                        sz = new Vector2(78f, 78f);
+                        pos.y += 3f;
+                    }
+                    else if (prog == 56)
+                    {
+                        sz = new Vector2(54f, 54f);
+                    }
+                    else
+                    {
+                        // Fit 100% cleanly inside the 66.13x66.13 track square with subtle top/bottom breathing margin
+                        sz = new Vector2(62f, 62f);
+                    }
 
                     tw.BasePos = pos;
                     tw.TargetScale = scale;

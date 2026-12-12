@@ -40,6 +40,7 @@ namespace LudoVibe
         private bool _diceTumbling;
         private int _animatingPlayerIdx = -1;
         private readonly List<Vector2> _playerTargetPositions = new List<Vector2>(4);
+        private readonly List<float> _playerTargetScales = new List<float>(4);
 
         public SnakeLadderEngine Engine => _engine;
 
@@ -269,6 +270,7 @@ namespace LudoVibe
             _playerTokens.Clear();
             _playerTokenImgs.Clear();
             _playerTargetPositions.Clear();
+            _playerTargetScales.Clear();
 
             string skin = _app.State.Data.EquippedToken;
             for (int i = 0; i < _engine.Players.Count; i++)
@@ -278,10 +280,11 @@ namespace LudoVibe
                 img.preserveAspect = true;
                 img.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
                 img.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-                img.rectTransform.sizeDelta = new Vector2(84f, 84f);
+                img.rectTransform.sizeDelta = new Vector2(82f, 82f);
                 _playerTokens.Add(img.rectTransform);
                 _playerTokenImgs.Add(img);
-                _playerTargetPositions.Add(GetPlayerLocalPos(i, p.Tile));
+                _playerTargetPositions.Add(GetPlayerLocalPos(i, p.Tile, out float sc));
+                _playerTargetScales.Add(sc);
             }
         }
 
@@ -291,15 +294,59 @@ namespace LudoVibe
             RefreshVisuals();
         }
 
-        private Vector2 GetPlayerLocalPos(int playerIdx, int tile)
+        private Vector2 GetTileCenterLocalPos(int tile)
         {
             float sz = _tokensLayer.rect.width > 10f ? _tokensLayer.rect.width : 988f;
             float half = sz * 0.5f;
             Vector2 n = SnakeLadderEngine.TileToNormalizedCenter(tile);
-            float ox = (playerIdx % 2 == 0 ? -0.015f : 0.015f);
-            float oy = (playerIdx < 2 ? -0.012f : 0.012f);
-            return new Vector2((n.x + ox) * sz - half, (n.y + oy) * sz - half);
+            return new Vector2(n.x * sz - half, n.y * sz - half);
         }
+
+        /// <summary>
+        /// Places a solo token dead-center inside its 10x10 square (matching reference), and fans tokens cleanly
+        /// inside the square bounds ONLY when 2 or more players occupy the exact same tile.
+        /// </summary>
+        private Vector2 GetPlayerLocalPos(int playerIdx, int tile, out float targetScale)
+        {
+            Vector2 center = GetTileCenterLocalPos(tile);
+            int rank = 0;
+            int count = 0;
+            for (int i = 0; i < _engine.Players.Count; i++)
+            {
+                if (_engine.Players[i].Tile == tile)
+                {
+                    if (i == playerIdx) rank = count;
+                    count++;
+                }
+            }
+
+            if (count <= 1)
+            {
+                targetScale = 1.0f;
+                return center;
+            }
+
+            if (count == 2)
+            {
+                targetScale = 0.72f;
+                return center + new Vector2(rank == 0 ? -20f : 20f, 0f);
+            }
+
+            if (count == 3)
+            {
+                targetScale = 0.65f;
+                if (rank == 0) return center + new Vector2(-19f, 15f);
+                if (rank == 1) return center + new Vector2(19f, 15f);
+                return center + new Vector2(0f, -18f);
+            }
+
+            targetScale = 0.60f;
+            float ox = (rank % 2 == 0) ? -19f : 19f;
+            float oy = (rank < 2) ? 17f : -17f;
+            return center + new Vector2(ox, oy);
+        }
+
+        private Vector2 GetPlayerLocalPos(int playerIdx, int tile) => GetPlayerLocalPos(playerIdx, tile, out _);
 
         public void RefreshVisuals() => RefreshVisuals(false);
 
@@ -345,10 +392,14 @@ namespace LudoVibe
             {
                 var p = _engine.Players[i];
                 _playerTokenImgs[i].sprite = LudoArtFactory.GetTokenSprite(skin, p.Color);
-                Vector2 target = GetPlayerLocalPos(i, p.Tile);
+                Vector2 target = GetPlayerLocalPos(i, p.Tile, out float targetSc);
                 if (i < _playerTargetPositions.Count) _playerTargetPositions[i] = target;
+                if (i < _playerTargetScales.Count) _playerTargetScales[i] = targetSc;
                 if (instant && i != _animatingPlayerIdx)
+                {
                     _playerTokens[i].anchoredPosition = target;
+                    _playerTokens[i].localScale = Vector3.one * targetSc;
+                }
             }
         }
 
@@ -409,12 +460,15 @@ namespace LudoVibe
                     yield break;
                 }
                 Vector2 fromPos = tokRt.anchoredPosition;
+                Vector3 fromScale = tokRt.localScale;
                 p.Tile++;
-                Vector2 toPos = GetPlayerLocalPos(pIdx, p.Tile);
+                RefreshVisuals(false);
+                Vector2 toPos = GetPlayerLocalPos(pIdx, p.Tile, out float toSc);
                 if (pIdx < _playerTargetPositions.Count) _playerTargetPositions[pIdx] = toPos;
+                if (pIdx < _playerTargetScales.Count) _playerTargetScales[pIdx] = toSc;
 
                 SfxManager.Instance?.Play(SfxId.Step, 0.08f);
-                yield return Ease.AnimateTokenHop(tokRt, fromPos, toPos, Vector3.one, Vector3.one, 0.165f, 34f, 9f);
+                yield return Ease.AnimateTokenHop(tokRt, fromPos, toPos, fromScale, Vector3.one * toSc, 0.165f, 34f, 9f);
             }
 
             if (SnakeLadderEngine.Ladders.TryGetValue(p.Tile, out int ladderDest))
@@ -569,6 +623,8 @@ namespace LudoVibe
             {
                 if (i == _animatingPlayerIdx || _playerTokens[i] == null) continue;
                 _playerTokens[i].anchoredPosition = Vector2.Lerp(_playerTokens[i].anchoredPosition, _playerTargetPositions[i], tokDamp);
+                if (i < _playerTargetScales.Count)
+                    _playerTokens[i].localScale = Vector3.Lerp(_playerTokens[i].localScale, Vector3.one * _playerTargetScales[i], tokDamp);
             }
         }
     }

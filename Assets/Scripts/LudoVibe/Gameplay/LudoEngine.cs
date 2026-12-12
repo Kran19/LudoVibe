@@ -86,21 +86,22 @@ namespace LudoVibe
             { PlayerColor.Red, 39 }
         };
 
+        // Center 3x3 Finish box spans rows 6..9 and cols 6..9 (exact center = 7.5, 7.5)
         public static readonly Dictionary<PlayerColor, Vector2> FinishPositions = new Dictionary<PlayerColor, Vector2>
         {
-            { PlayerColor.Green,  new Vector2(7.0f, 6.28f) },
-            { PlayerColor.Yellow, new Vector2(6.28f, 7.0f) },
-            { PlayerColor.Blue,   new Vector2(7.0f, 7.72f) },
-            { PlayerColor.Red,    new Vector2(7.72f, 7.0f) }
+            { PlayerColor.Green,  new Vector2(7.50f, 6.52f) },
+            { PlayerColor.Yellow, new Vector2(6.52f, 7.50f) },
+            { PlayerColor.Blue,   new Vector2(7.50f, 8.48f) },
+            { PlayerColor.Red,    new Vector2(8.48f, 7.50f) }
         };
 
-        // Home yard dot positions in (row, col) grid space matching 270x270 white box + 88px dots / 36px gap
+        // Home yard dot positions in (row, col) grid space matching exact 88x88 dots inside WhiteBox (offset -2px down -> +0.03 row)
         public static readonly Dictionary<PlayerColor, Vector2[]> YardSlots = new Dictionary<PlayerColor, Vector2[]>
         {
-            { PlayerColor.Green,  new Vector2[] { new(2.06f,2.06f),  new(2.06f,3.94f),  new(3.94f,2.06f),  new(3.94f,3.94f)  } },
-            { PlayerColor.Yellow, new Vector2[] { new(2.06f,11.06f), new(2.06f,12.94f), new(3.94f,11.06f), new(3.94f,12.94f) } },
-            { PlayerColor.Red,    new Vector2[] { new(11.06f,2.06f), new(11.06f,3.94f), new(12.94f,2.06f), new(12.94f,3.94f) } },
-            { PlayerColor.Blue,   new Vector2[] { new(11.06f,11.06f),new(11.06f,12.94f),new(12.94f,11.06f),new(12.94f,12.94f) } }
+            { PlayerColor.Green,  new Vector2[] { new(2.0925f,2.0625f),  new(2.0925f,3.9375f),  new(3.9675f,2.0625f),  new(3.9675f,3.9375f)  } },
+            { PlayerColor.Yellow, new Vector2[] { new(2.0925f,11.0625f), new(2.0925f,12.9375f), new(3.9675f,11.0625f), new(3.9675f,12.9375f) } },
+            { PlayerColor.Red,    new Vector2[] { new(11.0925f,2.0625f), new(11.0925f,3.9375f), new(12.9675f,2.0625f), new(12.9675f,3.9375f) } },
+            { PlayerColor.Blue,   new Vector2[] { new(11.0925f,11.0625f),new(11.0925f,12.9375f),new(12.9675f,11.0625f),new(12.9675f,12.9375f) } }
         };
 
         public static readonly Dictionary<PlayerColor, string> BotNames = new Dictionary<PlayerColor, string>

@@ -30,7 +30,11 @@ namespace LudoVibe.Editor
             "mode_art_v2_ai",
             "mode_art_v2_local",
             "mode_art_v2_snake",
-            "mode_art_v2_online"
+            "mode_art_v2_online",
+            "tok_v2_pin_Red",
+            "tok_v2_pin_Green",
+            "tok_v2_pin_Yellow",
+            "tok_v2_pin_Blue"
         };
 
         private struct BakedEntry
