@@ -8,17 +8,30 @@ namespace LudoVibe
     /// Shop Screen matching ludo.html 1:1: scalloped red/white awning, Starter Pack with circular SAVE 14% badge
     /// and strikethrough pricing, rounded sunburst Remove Ads cards, Free Coins with '!' badges and flush green CTA,
     /// Coin Packs with circular BEST VALUE badge, and Diwali / 50K Chest special offer banners.
+    /// Serializes child UI references so the screen can be baked into Main.unity and edited in Edit Mode.
     /// </summary>
     public sealed class ShopScreenView : MonoBehaviour
     {
         private LudoVibeApp _app;
-        private TextMeshProUGUI _coinText;
-        private TextMeshProUGUI _watchNoAdsBtnText;
-        private GameObject _adBanner;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        [SerializeField] private TopBarRefs _topBar;
+        [SerializeField] private BottomNavRefs _bottomNav;
+        [SerializeField] private TextMeshProUGUI _watchNoAdsBtnText;
+        [SerializeField] private UnityEngine.UI.Button _buyStarterBtn;
+        [SerializeField] private UnityEngine.UI.Button _sun16hBtn;
+        [SerializeField] private UnityEngine.UI.Button _sun5dBtn;
+        [SerializeField] private UnityEngine.UI.Button _sun15dBtn;
+        [SerializeField] private UnityEngine.UI.Button _free200Btn;
+        [SerializeField] private UnityEngine.UI.Button _free500Btn;
+        [SerializeField] private UnityEngine.UI.Button _free600Btn;
+        [SerializeField] private UnityEngine.UI.Button _pack6kBtn;
+        [SerializeField] private UnityEngine.UI.Button _pack15kBtn;
+        [SerializeField] private UnityEngine.UI.Button _pack50kBtn;
+        [SerializeField] private UnityEngine.UI.Button _offerDiwaliBtn;
+        [SerializeField] private UnityEngine.UI.Button _offerChestBtn;
+
+        public void Build(RectTransform parent)
         {
-            _app = app;
             var (c, m, e) = Palette.LobbyGradient;
             var bg = UiKit.CreateImage("ShopBg", parent, LudoArtFactory.GetRadialBgSprite("bg_lobby", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
@@ -29,17 +42,8 @@ namespace LudoVibe
             UiKit.SetAnchor(awning.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0f, 76f));
 
             // Top bar just below awning
-            var topBar = UiKit.CreateTopBar(
-                parent,
-                showBack: true,
-                onBack: () => _app.GoScreen(ScreenId.Lobby),
-                onProfileClick: null,
-                onCoinClick: null,
-                onSettingsClick: null,
-                out _coinText,
-                out _,
-                out _);
-            topBar.anchoredPosition = new Vector2(0f, -82f);
+            _topBar = UiKit.CreateTopBar(parent, showBack: true, showSettings: false);
+            _topBar.Root.anchoredPosition = new Vector2(0f, -82f);
 
             // Scroll Area
             var (scroll, content) = UiKit.CreateVerticalScroll("ShopScroll", parent);
@@ -63,7 +67,31 @@ namespace LudoVibe
             AddSectionHeader(content, "SPECIAL OFFERS", null);
             BuildSpecialOffersRow(content);
 
-            UiKit.CreateBottomNavBar(parent, ScreenId.Shop, id => _app.GoScreen(id), mId => _app.OpenModal(mId), out _adBanner);
+            _bottomNav = UiKit.CreateBottomNavBar(parent, ScreenId.Shop);
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
+            UiKit.BindTopBar(_topBar, onBack: () => _app.GoScreen(ScreenId.Lobby), onProfileClick: null, onCoinClick: null, onSettingsClick: null);
+
+            UiKit.BindButton(_buyStarterBtn,  () => _app.BuyPack("Starter Pack", 20000, 3, "20K + 3D NO ADS"));
+            UiKit.BindButton(_sun16hBtn,      () => _app.WatchNoAdsProgress());
+            UiKit.BindButton(_sun5dBtn,       () => _app.BuyPack("No Ads 5 Days", 0, 5, "5 DAYS"));
+            UiKit.BindButton(_sun15dBtn,      () => _app.BuyPack("No Ads 15 Days", 0, 15, "15 DAYS"));
+
+            UiKit.BindButton(_free200Btn,     () => _app.ClaimFreeShopCoins(200));
+            UiKit.BindButton(_free500Btn,     () => _app.ClaimFreeShopCoins(500));
+            UiKit.BindButton(_free600Btn,     () => _app.ClaimFreeShopCoins(600));
+
+            UiKit.BindButton(_pack6kBtn,      () => _app.BuyPack("6K Coin Pack", 9000, 0, "6K (+3K)"));
+            UiKit.BindButton(_pack15kBtn,     () => _app.BuyPack("15K Coin Pack", 22500, 0, "15K (+7.5K)"));
+            UiKit.BindButton(_pack50kBtn,     () => _app.BuyPack("50K Coin Pack", 75000, 0, "50K (+25K)"));
+
+            UiKit.BindButton(_offerDiwaliBtn, () => _app.OpenModal(ModalId.DiwaliSpecial));
+            UiKit.BindButton(_offerChestBtn,  () => _app.OpenModal(ModalId.CoinOffer));
+
+            UiKit.BindBottomNavBar(_bottomNav, id => _app.GoScreen(id), mId => _app.OpenModal(mId));
         }
 
         private void AddSectionHeader(RectTransform parent, string title, string subtitle)
@@ -115,15 +143,14 @@ namespace LudoVibe
             var tTxt = UiKit.CreateText("Txt", tag.transform, "STARTER PACK", 23f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.StretchFill(tTxt.rectTransform);
 
-            var buyBtn = UiKit.CreateGlossyButton("BuyStarter", banner.transform, string.Empty, "green", 30f,
-                () => _app.BuyPack("Starter Pack", 20000, 3, "20K + 3D NO ADS"));
-            UiKit.SetAnchor(buyBtn.GetComponent<RectTransform>(), new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-26f, 24f), new Vector2(246f, 108f));
-            var priceTop = UiKit.CreateText("Price", buyBtn.transform, "$0.21", 38f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            _buyStarterBtn = UiKit.CreateGlossyButton("BuyStarter", banner.transform, string.Empty, "green", 30f, null);
+            UiKit.SetAnchor(_buyStarterBtn.GetComponent<RectTransform>(), new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-26f, 24f), new Vector2(246f, 108f));
+            var priceTop = UiKit.CreateText("Price", _buyStarterBtn.transform, "$0.21", 38f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(priceTop.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(12f, -10f), new Vector2(-20f, 52f));
-            var priceOld = UiKit.CreateText("OldPrice", buyBtn.transform, "<s>$1.21</s>", 23f, new Color(1f, 1f, 1f, 0.85f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            var priceOld = UiKit.CreateText("OldPrice", _buyStarterBtn.transform, "<s>$1.21</s>", 23f, new Color(1f, 1f, 1f, 0.85f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
             UiKit.SetAnchor(priceOld.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(12f, 12f), new Vector2(-20f, 34f));
 
-            var saveBadge = UiKit.CreateCircularBadge("Save14Badge", buyBtn.transform, "SAVE\n14%", 76f, true, 17f);
+            var saveBadge = UiKit.CreateCircularBadge("Save14Badge", _buyStarterBtn.transform, "SAVE\n14%", 76f, true, 17f);
             UiKit.SetAnchor(saveBadge.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f), new Vector2(-4f, -10f), new Vector2(76f, 76f));
         }
 
@@ -145,13 +172,12 @@ namespace LudoVibe
             var row = CreateRow3(parent, "RemoveAdsRow", 330f);
             Sprite sunSpr = LudoArtFactory.GetRoundedSunburstSprite("sun_remove_ads", Palette.Hex("#FFE42B"), Palette.Hex("#FFB80A"), Palette.Hex("#FFE873"), Palette.Hex("#B86500"));
 
-            void AddSunCard(string title, string btnLabel, bool hasPlayIcon, bool bestValue, System.Action onClick, out TextMeshProUGUI labelRef)
+            UnityEngine.UI.Button AddSunCard(string title, string btnLabel, bool hasPlayIcon, bool bestValue, out TextMeshProUGUI labelRef)
             {
                 var card = UiKit.CreateImage($"Sun_{title}", row, sunSpr, Color.white, true);
                 var cardBtn = card.gameObject.AddComponent<UnityEngine.UI.Button>();
                 cardBtn.targetGraphic = card;
                 card.gameObject.AddComponent<UiButtonJuice>();
-                cardBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); onClick?.Invoke(); });
 
                 var t = UiKit.CreateText("Title", card.transform, title, 28f, Palette.Hex("#5C2200"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
                 UiKit.SetAnchor(t.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -18f), new Vector2(-12f, 44f));
@@ -180,47 +206,44 @@ namespace LudoVibe
                     var badge = UiKit.CreateCircularBadge("BestBadge", card.transform, "BEST\nVALUE", 84f, true, 15f);
                     UiKit.SetAnchor(badge.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-24f, -22f), new Vector2(84f, 84f));
                 }
+
+                return cardBtn;
             }
 
-            AddSunCard("16 HOURS", "Watch (0/5)", true, false, () => _app.WatchNoAdsProgress(), out _watchNoAdsBtnText);
-            AddSunCard("5 DAYS", "$0.21", false, false, () => _app.BuyPack("No Ads 5 Days", 0, 5, "5 DAYS"), out _);
-            AddSunCard("15 DAYS", "$0.21", false, true, () => _app.BuyPack("No Ads 15 Days", 0, 15, "15 DAYS"), out _);
+            _sun16hBtn = AddSunCard("16 HOURS", "Watch (0/5)", true,  false, out _watchNoAdsBtnText);
+            _sun5dBtn  = AddSunCard("5 DAYS",   "$0.21",       false, false, out _);
+            _sun15dBtn = AddSunCard("15 DAYS",  "$0.21",       false, true,  out _);
         }
 
         private void BuildFreeCoinsRow(RectTransform parent)
         {
             var row = CreateRow3(parent, "FreeCoinsRow", 292f);
-            int[] amounts = { 200, 500, 600 };
-            foreach (int amt in amounts)
-            {
-                int captured = amt;
-                BuildCoinShopCard(row, amt.ToString(), "FREE!", "CLAIM", true, true, false, () => _app.ClaimFreeShopCoins(captured));
-            }
+            _free200Btn = BuildCoinShopCard(row, "200", "FREE!", "CLAIM", true, true, false);
+            _free500Btn = BuildCoinShopCard(row, "500", "FREE!", "CLAIM", true, true, false);
+            _free600Btn = BuildCoinShopCard(row, "600", "FREE!", "CLAIM", true, true, false);
         }
 
         private void BuildCoinPacksRow(RectTransform parent)
         {
             var row = CreateRow3(parent, "CoinPacksRow", 304f);
-            BuildCoinShopCard(row, "6K", "+3K\n<size=18>Extra</size>", "$0.21", false, false, false, () => _app.BuyPack("6K Coin Pack", 9000, 0, "6K (+3K)"));
-            BuildCoinShopCard(row, "15K", "+7.5K\n<size=18>Extra</size>", "$0.21", false, false, false, () => _app.BuyPack("15K Coin Pack", 22500, 0, "15K (+7.5K)"));
-            BuildCoinShopCard(row, "50K", "+25K\n<size=18>Extra</size>", "$0.21", false, false, true, () => _app.BuyPack("50K Coin Pack", 75000, 0, "50K (+25K)"));
+            _pack6kBtn  = BuildCoinShopCard(row, "6K",  "+3K\n<size=18>Extra</size>",   "$0.21", false, false, false);
+            _pack15kBtn = BuildCoinShopCard(row, "15K", "+7.5K\n<size=18>Extra</size>", "$0.21", false, false, false);
+            _pack50kBtn = BuildCoinShopCard(row, "50K", "+25K\n<size=18>Extra</size>",  "$0.21", false, false, true);
         }
 
-        private void BuildCoinShopCard(
+        private UnityEngine.UI.Button BuildCoinShopCard(
             RectTransform parent,
             string topLabel,
             string midLabel,
             string ctaLabel,
             bool showPlayIcon,
             bool showNotifDot,
-            bool bestValue,
-            System.Action onClick)
+            bool bestValue)
         {
             var card = UiKit.CreatePanel($"CoinCard_{topLabel}", parent, "cream", true);
             var cardBtn = card.gameObject.AddComponent<UnityEngine.UI.Button>();
             cardBtn.targetGraphic = card;
             card.gameObject.AddComponent<UiButtonJuice>();
-            cardBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); onClick?.Invoke(); });
 
             // Top coin + amount row
             var ic = UiKit.CreateImage("CoinIc", card.transform, LudoArtFactory.GetCoinSprite(), Color.white);
@@ -265,6 +288,8 @@ namespace LudoVibe
                 var badge = UiKit.CreateCircularBadge("BestBadge", card.transform, "BEST\nVALUE", 84f, true, 15f);
                 UiKit.SetAnchor(badge.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-24f, -22f), new Vector2(84f, 84f));
             }
+
+            return cardBtn;
         }
 
         private void BuildSpecialOffersRow(RectTransform parent)
@@ -278,18 +303,16 @@ namespace LudoVibe
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
-            UiKit.CreateGlossyButton("OfferDiwali", row, "Diwali Special\n<size=24><color=#E5CCFF>Dice + 2 Skins + 6K</color></size>", "diwali", 38f,
-                () => _app.OpenModal(ModalId.DiwaliSpecial), Palette.TextGold);
-            UiKit.CreateGlossyButton("OfferChest", row, "50,000 Coins\n<size=24><color=#E5CCFF>Save 54% Chest!</color></size>", "chest_card", 38f,
-                () => _app.OpenModal(ModalId.CoinOffer), Palette.TextGold);
+            _offerDiwaliBtn = UiKit.CreateGlossyButton("OfferDiwali", row, "Diwali Special\n<size=24><color=#E5CCFF>Dice + 2 Skins + 6K</color></size>", "diwali", 38f, null, Palette.TextGold);
+            _offerChestBtn  = UiKit.CreateGlossyButton("OfferChest",  row, "50,000 Coins\n<size=24><color=#E5CCFF>Save 54% Chest!</color></size>",  "chest_card", 38f, null, Palette.TextGold);
         }
 
         public void Refresh(GameStateManager state)
         {
             if (state == null || state.Data == null) return;
-            if (_coinText != null) _coinText.text = state.Data.Coins.ToString("N0");
+            if (_topBar != null && _topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
             if (_watchNoAdsBtnText != null) _watchNoAdsBtnText.text = $"Watch ({state.Data.NoAdsAdProgress}/5)";
-            if (_adBanner != null) _adBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
         }
     }
 }

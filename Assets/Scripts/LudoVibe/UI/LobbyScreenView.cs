@@ -8,61 +8,58 @@ namespace LudoVibe
     /// Main Lobby Screen matching ludo.html 1:1: Top HUD with edit pencil & gold-bordered coin pill,
     /// Left/Right glossy blue meta buttons (Daily Spin, FB Group, Get Coin, No Ads Offer),
     /// floating white-sticker LUDO VIBE hero logo, 2x2 glossy dome mode cards, and protruding 5-tab nav bar.
+    /// Serializes all child UI references so the screen can be baked into Main.unity and edited in Edit Mode.
     /// </summary>
     public sealed class LobbyScreenView : MonoBehaviour
     {
         private LudoVibeApp _app;
-        private TextMeshProUGUI _coinText;
-        private TextMeshProUGUI _nameText;
-        private UnityEngine.UI.Image _avatarImg;
-        private TextMeshProUGUI _spinTimerText;
-        private TextMeshProUGUI _noAdsTimerText;
-        private GameObject _spinNotifDot;
-        private GameObject _adBanner;
-        private RectTransform _logoRect;
-        private Vector2 _logoBasePos;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        [SerializeField] private TopBarRefs _topBar;
+        [SerializeField] private BottomNavRefs _bottomNav;
+        [SerializeField] private UnityEngine.UI.Button _spinBtn;
+        [SerializeField] private UnityEngine.UI.Button _fbBtn;
+        [SerializeField] private UnityEngine.UI.Button _getCoinBtn;
+        [SerializeField] private UnityEngine.UI.Button _noAdsBtn;
+        [SerializeField] private UnityEngine.UI.Button _modeAiBtn;
+        [SerializeField] private UnityEngine.UI.Button _modeLocalBtn;
+        [SerializeField] private UnityEngine.UI.Button _modeSnakeBtn;
+        [SerializeField] private UnityEngine.UI.Button _modeOnlineBtn;
+        [SerializeField] private TextMeshProUGUI _spinTimerText;
+        [SerializeField] private TextMeshProUGUI _noAdsTimerText;
+        [SerializeField] private GameObject _spinNotifDot;
+        [SerializeField] private RectTransform _logoRect;
+        [SerializeField] private Vector2 _logoBasePos;
+
+        public void Build(RectTransform parent)
         {
-            _app = app;
-
             var (c, m, e) = Palette.LobbyGradient;
             var bg = UiKit.CreateImage("LobbyBg", parent, LudoArtFactory.GetRadialBgSprite("bg_lobby", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
             UiKit.CreatePatternBackground(parent);
 
-            UiKit.CreateTopBar(
-                parent,
-                showBack: false,
-                onBack: null,
-                onProfileClick: () => _app.OpenModal(ModalId.Profile),
-                onCoinClick: () => _app.GoScreen(ScreenId.Shop),
-                onSettingsClick: () => _app.OpenModal(ModalId.Settings),
-                out _coinText,
-                out _nameText,
-                out _avatarImg);
+            _topBar = UiKit.CreateTopBar(parent, showBack: false, showSettings: true);
 
             // Hero Row (Left meta buttons + Center Sticker Logo + Right meta buttons)
             var heroRow = UiKit.CreateRect("HeroRow", parent);
             UiKit.SetAnchor(heroRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -134f), new Vector2(-36f, 444f));
 
             // Left Meta Column: Daily Spin (! + timer) & FB Group (blue 'f' icon, no badge)
-            BuildMetaButton(heroRow, "MetaSpin", new Vector2(0, 1), new Vector2(98, -94),
+            _spinBtn = BuildMetaButton(heroRow, "MetaSpin", new Vector2(0, 1), new Vector2(98, -94),
                 LudoArtFactory.GetSpinMiniSprite(), "DAILY SPIN", "!", MetaBadgeKind.CircleWhite, true,
-                out _spinTimerText, out _spinNotifDot, () => _app.OpenModal(ModalId.DailySpin));
+                out _spinTimerText, out _spinNotifDot);
 
-            BuildMetaButton(heroRow, "MetaFB", new Vector2(0, 1), new Vector2(98, -314),
+            _fbBtn = BuildMetaButton(heroRow, "MetaFB", new Vector2(0, 1), new Vector2(98, -314),
                 LudoArtFactory.GetFbTileSprite(), "FB GROUP", null, MetaBadgeKind.None, false,
-                out _, out _, () => _app.OpenModal(ModalId.FacebookGroup));
+                out _, out _);
 
             // Right Meta Column: Get Coin (red FREE pill) & No Ads Offer (circular gold-rimmed 50% + timer)
-            BuildMetaButton(heroRow, "MetaGetCoin", new Vector2(1, 1), new Vector2(-98, -94),
+            _getCoinBtn = BuildMetaButton(heroRow, "MetaGetCoin", new Vector2(1, 1), new Vector2(-98, -94),
                 LudoArtFactory.GetCoinStackSprite(), "GET COIN", "FREE", MetaBadgeKind.PillRed, false,
-                out _, out _, () => _app.OpenModal(ModalId.RewardRush));
+                out _, out _);
 
-            BuildMetaButton(heroRow, "MetaNoAds", new Vector2(1, 1), new Vector2(-98, -314),
+            _noAdsBtn = BuildMetaButton(heroRow, "MetaNoAds", new Vector2(1, 1), new Vector2(-98, -314),
                 LudoArtFactory.GetNoAdsSprite(), "NO ADS OFFER", "50%", MetaBadgeKind.CircleGold, true,
-                out _noAdsTimerText, out _, () => _app.OpenModal(ModalId.RenewNoAds));
+                out _noAdsTimerText, out _);
 
             // Center Floating White-Sticker Hero Logo (exact SVG.heroLogo proportions 480x370 -> 552x426)
             var logo = UiKit.CreateImage("HeroLogo", heroRow, LudoArtFactory.GetHeroLogoSprite(), Color.white);
@@ -103,18 +100,44 @@ namespace LudoVibe
             grid.cellSize = new Vector2(476f, 464f);
             grid.childAlignment = TextAnchor.MiddleCenter;
 
-            BuildModeCard(gridRt, "ModeVsAI",   "vs Computer",       "mode_ai",     "ai",     null,          () => _app.OpenSetup(GameMode.VsComputer));
-            BuildModeCard(gridRt, "ModeLocal",  "Local Multiplayer", "mode_local",  "local",  null,          () => _app.OpenSetup(GameMode.LocalMultiplayer));
-            BuildModeCard(gridRt, "ModeSnake",  "Snake Ladder",      "mode_snake",  "snake",  null,          () => _app.OpenSetup(GameMode.SnakeLadder));
-            BuildModeCard(gridRt, "ModeOnline", "Online",            "mode_online", "online", "Coming Soon", () => _app.ShowToast("Online Multiplayer Coming Soon! Play vs Computer or Local now."));
+            _modeAiBtn     = BuildModeCard(gridRt, "ModeVsAI",   "vs Computer",       "mode_ai",     "ai",     null);
+            _modeLocalBtn  = BuildModeCard(gridRt, "ModeLocal",  "Local Multiplayer", "mode_local",  "local",  null);
+            _modeSnakeBtn  = BuildModeCard(gridRt, "ModeSnake",  "Snake Ladder",      "mode_snake",  "snake",  null);
+            _modeOnlineBtn = BuildModeCard(gridRt, "ModeOnline", "Online",            "mode_online", "online", "Coming Soon");
 
             // Exact 5-tab Bottom Nav Bar
-            UiKit.CreateBottomNavBar(parent, ScreenId.Lobby, id => _app.GoScreen(id), mId => _app.OpenModal(mId), out _adBanner);
+            _bottomNav = UiKit.CreateBottomNavBar(parent, ScreenId.Lobby);
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
+            UiKit.BindTopBar(
+                _topBar,
+                onBack: null,
+                onProfileClick: () => _app.OpenModal(ModalId.Profile),
+                onCoinClick: () => _app.GoScreen(ScreenId.Shop),
+                onSettingsClick: () => _app.OpenModal(ModalId.Settings));
+
+            UiKit.BindButton(_spinBtn,    () => _app.OpenModal(ModalId.DailySpin));
+            UiKit.BindButton(_fbBtn,      () => _app.OpenModal(ModalId.FacebookGroup));
+            UiKit.BindButton(_getCoinBtn, () => _app.OpenModal(ModalId.RewardRush));
+            UiKit.BindButton(_noAdsBtn,   () => _app.OpenModal(ModalId.RenewNoAds));
+
+            UiKit.BindButton(_modeAiBtn,     () => _app.OpenSetup(GameMode.VsComputer));
+            UiKit.BindButton(_modeLocalBtn,  () => _app.OpenSetup(GameMode.LocalMultiplayer));
+            UiKit.BindButton(_modeSnakeBtn,  () => _app.OpenSetup(GameMode.SnakeLadder));
+            UiKit.BindButton(_modeOnlineBtn, () => _app.ShowToast("Online Multiplayer Coming Soon! Play vs Computer or Local now."));
+
+            UiKit.BindBottomNavBar(_bottomNav, id => _app.GoScreen(id), mId => _app.OpenModal(mId));
+
+            // Capture any Inspector reposition of HeroLogo as the new bobbing base!
+            if (_logoRect != null) _logoBasePos = _logoRect.anchoredPosition;
         }
 
         private enum MetaBadgeKind { None, CircleWhite, CircleGold, PillRed }
 
-        private void BuildMetaButton(
+        private UnityEngine.UI.Button BuildMetaButton(
             RectTransform parent,
             string name,
             Vector2 anchorCorner,
@@ -125,13 +148,12 @@ namespace LudoVibe
             MetaBadgeKind badgeKind,
             bool hasTimer,
             out TextMeshProUGUI timerOut,
-            out GameObject badgeOut,
-            System.Action onClick)
+            out GameObject badgeOut)
         {
             var root = UiKit.CreateRect(name, parent);
             UiKit.SetAnchor(root, anchorCorner, anchorCorner, new Vector2(0.5f, 0.5f), pos, new Vector2(180f, 194f));
 
-            var btn = UiKit.CreateGlossyButton("TileBtn", root, string.Empty, "blue", 22f, onClick);
+            var btn = UiKit.CreateGlossyButton("TileBtn", root, string.Empty, "blue", 22f, null);
             UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(146f, 146f));
 
             var ic = UiKit.CreateImage("Icon", btn.transform, icon, Color.white);
@@ -171,11 +193,12 @@ namespace LudoVibe
 
             var lbl = UiKit.CreateText("MetaLabel", root, label, 22f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(lbl.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(24f, 42f));
+            return btn;
         }
 
-        private void BuildModeCard(RectTransform parent, string name, string title, string style, string artKey, string pillText, System.Action onClick)
+        private UnityEngine.UI.Button BuildModeCard(RectTransform parent, string name, string title, string style, string artKey, string pillText)
         {
-            var btn = UiKit.CreateGlossyButton(name, parent, string.Empty, style, 36f, onClick);
+            var btn = UiKit.CreateGlossyButton(name, parent, string.Empty, style, 36f, null);
             var art = UiKit.CreateImage("Art", btn.transform, LudoArtFactory.GetModeArtSprite(artKey), Color.white);
             UiKit.SetAnchor(art.rectTransform, new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(336f, 284f));
             art.preserveAspect = true;
@@ -190,18 +213,23 @@ namespace LudoVibe
                 var pTxt = UiKit.CreateText("PillTxt", pill.transform, pillText, 23f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
                 UiKit.StretchFill(pTxt.rectTransform, 6, 6, 2, 6);
             }
+
+            return btn;
         }
 
         public void Refresh(GameStateManager state, string shortTimerText, bool spinClaimed)
         {
             if (state == null || state.Data == null) return;
-            if (_coinText != null) _coinText.text = state.Data.Coins.ToString("N0");
-            if (_nameText != null) _nameText.text = state.Data.PlayerName;
-            if (_avatarImg != null) _avatarImg.sprite = LudoArtFactory.GetAvatarSprite(state.Data.AvatarIndex, false);
+            if (_topBar != null)
+            {
+                if (_topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
+                if (_topBar.NameText != null) _topBar.NameText.text = state.Data.PlayerName;
+                if (_topBar.AvatarImage != null) _topBar.AvatarImage.sprite = LudoArtFactory.GetAvatarSprite(state.Data.AvatarIndex, false);
+            }
             if (_spinTimerText != null) _spinTimerText.text = shortTimerText;
             if (_noAdsTimerText != null) _noAdsTimerText.text = shortTimerText;
             if (_spinNotifDot != null) _spinNotifDot.SetActive(!spinClaimed);
-            if (_adBanner != null) _adBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
         }
 
         private void Update()

@@ -13,6 +13,7 @@ namespace LudoVibe
     /// </summary>
     public sealed class LudoBoardView : MonoBehaviour
     {
+        [System.Serializable]
         private sealed class SeatWidgets
         {
             public CanvasGroup Group;
@@ -37,15 +38,22 @@ namespace LudoVibe
 
         private LudoVibeApp _app;
         private readonly LudoEngine _engine = new LudoEngine();
-        private UnityEngine.UI.Image _arenaBg;
-        private TextMeshProUGUI _coinText;
-        private TextMeshProUGUI _statusPill;
-        private UnityEngine.UI.Image _diceWrapImg;
-        private UnityEngine.UI.Button _diceBtn;
-        private UnityEngine.UI.Image _diceFaceImg;
-        private RectTransform _diceRect;
-        private RectTransform _tokensLayer;
-        private UiParticleBurst _particles;
+
+        [SerializeField] private UnityEngine.UI.Image _arenaBg;
+        [SerializeField] private TopBarRefs _topBar;
+        [SerializeField] private TextMeshProUGUI _statusPill;
+        [SerializeField] private UnityEngine.UI.Image _diceWrapImg;
+        [SerializeField] private UnityEngine.UI.Button _diceBtn;
+        [SerializeField] private UnityEngine.UI.Image _diceFaceImg;
+        [SerializeField] private RectTransform _diceRect;
+        [SerializeField] private RectTransform _tokensLayer;
+        [SerializeField] private RectTransform _pfxHost;
+        [SerializeField] private UiParticleBurst _particles;
+        [SerializeField] private SeatWidgets _seatGreen;
+        [SerializeField] private SeatWidgets _seatYellow;
+        [SerializeField] private SeatWidgets _seatRed;
+        [SerializeField] private SeatWidgets _seatBlue;
+        [SerializeField] private UnityEngine.UI.Button[] _emojiButtons = new UnityEngine.UI.Button[5];
 
         private readonly Dictionary<PlayerColor, SeatWidgets> _seats = new Dictionary<PlayerColor, SeatWidgets>();
         private readonly List<TokenWidget> _tokenWidgets = new List<TokenWidget>(16);
@@ -57,32 +65,21 @@ namespace LudoVibe
         public LudoEngine Engine => _engine;
         public UiParticleBurst Particles => _particles;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        public void Build(RectTransform parent)
         {
-            _app = app;
-
             _arenaBg = UiKit.CreateImage("ArenaBg", parent, null, Color.white);
             UiKit.StretchFill(_arenaBg.rectTransform);
-            ApplyTheme(app.State.CurrentArenaTheme);
+            ApplyTheme(ArenaTheme.RoyalBlue);
             UiKit.CreatePatternBackground(parent);
 
-            UiKit.CreateTopBar(
-                parent,
-                showBack: true,
-                onBack: () => _app.OpenPauseSettings(),
-                onProfileClick: null,
-                onCoinClick: () => _app.ShowToast($"Pot Prize: {_engine.PotPrize:N0} Coins!"),
-                onSettingsClick: () => _app.OpenPauseSettings(),
-                out _coinText,
-                out _,
-                out _);
+            _topBar = UiKit.CreateTopBar(parent, showBack: true, showSettings: true);
 
             // Top Avatars Row (Green TL, Status Pill Center, Yellow TR)
             var topRow = UiKit.CreateRect("TopAvatarsRow", parent);
             UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -152f), new Vector2(-56f, 168f));
 
-            var greenSeat = BuildSeat(topRow, PlayerColor.Green, new Vector2(0, 0.5f), new Vector2(82f, 0f));
-            var yellowSeat = BuildSeat(topRow, PlayerColor.Yellow, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
+            _seatGreen = BuildSeat(topRow, PlayerColor.Green, new Vector2(0, 0.5f), new Vector2(82f, 0f));
+            _seatYellow = BuildSeat(topRow, PlayerColor.Yellow, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
 
             var pillBg = UiKit.CreatePanel("StatusPill", topRow, "coin_pill", false);
             UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(548f, 74f));
@@ -103,7 +100,7 @@ namespace LudoVibe
             RectTransform boardStage = boardClip.rectTransform;
 
             Build15x15Grid(boardStage);
-            BuildHomeYards(boardStage, greenSeat, yellowSeat, out var redSeatYard, out var blueSeatYard);
+            BuildHomeYards(boardStage, _seatGreen, _seatYellow, out var redSeatYard, out var blueSeatYard);
 
             // Pure 4-color Finish Triangles (no extra center circle, exact ludo.html)
             var centerFinish = UiKit.CreateImage("CenterFinish", boardStage, LudoArtFactory.GetCenterFinishSprite(), Color.white);
@@ -116,27 +113,26 @@ namespace LudoVibe
             _tokensLayer = UiKit.CreateRect("TokensLayer", boardOuter.transform);
             UiKit.StretchFill(_tokensLayer, 10f, 10f, 10f, 10f);
 
-            var pfxRect = UiKit.CreateRect("ParticleFxLayer", boardOuter.transform);
-            UiKit.StretchFill(pfxRect, 10f, 10f, 10f, 10f);
-            _particles = pfxRect.gameObject.AddComponent<UiParticleBurst>();
-            _particles.Initialize(pfxRect, 56);
+            _pfxHost = UiKit.CreateRect("ParticleFxLayer", boardOuter.transform);
+            UiKit.StretchFill(_pfxHost, 10f, 10f, 10f, 10f);
+            _particles = _pfxHost.gameObject.AddComponent<UiParticleBurst>();
 
             // Bottom Avatars Row: Red BL + Tactile Dice IMMEDIATELY TO ITS RIGHT (exact ludo.html .player-seat!), Blue BR
             var botRow = UiKit.CreateRect("BottomAvatarsRow", parent);
             UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 220f), new Vector2(-56f, 176f));
 
-            var redSeat = BuildSeat(botRow, PlayerColor.Red, new Vector2(0, 0.5f), new Vector2(82f, 0f));
-            var blueSeat = BuildSeat(botRow, PlayerColor.Blue, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
+            _seatRed = BuildSeat(botRow, PlayerColor.Red, new Vector2(0, 0.5f), new Vector2(82f, 0f));
+            _seatBlue = BuildSeat(botRow, PlayerColor.Blue, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
 
-            redSeat.PctText = redSeatYard.pct;
-            redSeat.NameText = redSeatYard.name;
-            blueSeat.PctText = blueSeatYard.pct;
-            blueSeat.NameText = blueSeatYard.name;
+            _seatRed.PctText = redSeatYard.pct;
+            _seatRed.NameText = redSeatYard.name;
+            _seatBlue.PctText = blueSeatYard.pct;
+            _seatBlue.NameText = blueSeatYard.name;
 
-            _seats[PlayerColor.Green] = greenSeat;
-            _seats[PlayerColor.Yellow] = yellowSeat;
-            _seats[PlayerColor.Red] = redSeat;
-            _seats[PlayerColor.Blue] = blueSeat;
+            _seatGreen.NameText.text = "BOT GREEN";
+            _seatYellow.NameText.text = "BOT YELLOW";
+            _seatRed.NameText.text = "SUPER PLAYER";
+            _seatBlue.NameText.text = "BOT BLUE";
 
             // Tactile 3D Dice Button right next to bottom-left Red avatar (exact ludo.html!)
             _diceWrapImg = UiKit.CreatePanel("DiceButton", botRow, "dice_slot_ready", true);
@@ -145,12 +141,11 @@ namespace LudoVibe
             _diceBtn = _diceWrapImg.gameObject.AddComponent<UnityEngine.UI.Button>();
             _diceBtn.targetGraphic = _diceWrapImg;
             _diceWrapImg.gameObject.AddComponent<UiButtonJuice>();
-            _diceBtn.onClick.AddListener(OnDiceClicked);
 
-            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
+            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite("white", 6), Color.white);
             UiKit.StretchFill(_diceFaceImg.rectTransform, 14f, 14f, 14f, 14f);
 
-            // Quick Cartoon Emoji Reaction Pill Bar at Bottom (exact 5 emojis from ludo.html: 😍 😂 😎 🤖 😡)
+            // Quick Cartoon Emoji Reaction Pill Bar at Bottom (exact 5 emojis from ludo.html)
             var reactBar = UiKit.CreateImage("QuickReactionsBar", parent,
                 LudoArtFactory.GetRoundedPanelSprite("quick_pill_bg", Palette.Hex("#051028", 0.66f), Palette.Hex("#040D20", 0.72f), new Color(1f, 1f, 1f, 0.22f), 22f, 2f, 0f, default, false),
                 Color.white, false, UnityEngine.UI.Image.Type.Sliced);
@@ -163,19 +158,53 @@ namespace LudoVibe
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
+            _emojiButtons = new UnityEngine.UI.Button[5];
             for (int i = 0; i < 5; i++)
             {
-                int capturedIdx = i;
                 var emoImg = UiKit.CreateImage($"Emoji_{i}", reactBar.transform, LudoArtFactory.GetEmojiSprite(i), Color.white, true);
                 emoImg.preserveAspect = true;
                 var eb = emoImg.gameObject.AddComponent<UnityEngine.UI.Button>();
                 eb.targetGraphic = emoImg;
                 emoImg.gameObject.AddComponent<UiButtonJuice>();
-                eb.onClick.AddListener(() =>
+                _emojiButtons[i] = eb;
+            }
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
+
+            _seats.Clear();
+            if (_seatGreen != null)  _seats[PlayerColor.Green]  = _seatGreen;
+            if (_seatYellow != null) _seats[PlayerColor.Yellow] = _seatYellow;
+            if (_seatRed != null)    _seats[PlayerColor.Red]    = _seatRed;
+            if (_seatBlue != null)   _seats[PlayerColor.Blue]   = _seatBlue;
+
+            if (_particles != null && _particles.PoolSize == 0 && _pfxHost != null)
+                _particles.Initialize(_pfxHost, 56);
+
+            ApplyTheme(_app.State.CurrentArenaTheme);
+
+            UiKit.BindTopBar(
+                _topBar,
+                onBack: () => _app.OpenPauseSettings(),
+                onProfileClick: null,
+                onCoinClick: () => _app.ShowToast($"Pot Prize: {_engine.PotPrize:N0} Coins!"),
+                onSettingsClick: () => _app.OpenPauseSettings());
+
+            if (_diceBtn != null)
+            {
+                _diceBtn.onClick.RemoveAllListeners();
+                _diceBtn.onClick.AddListener(OnDiceClicked);
+            }
+
+            if (_emojiButtons != null)
+            {
+                for (int i = 0; i < _emojiButtons.Length; i++)
                 {
-                    SfxManager.Instance?.Play(SfxId.Click);
-                    SendHumanEmoji(capturedIdx);
-                });
+                    int capturedIdx = i;
+                    UiKit.BindButton(_emojiButtons[i], () => SendHumanEmoji(capturedIdx));
+                }
             }
         }
 
@@ -395,8 +424,8 @@ namespace LudoVibe
 
         public void RefreshVisuals()
         {
-            if (_coinText != null && _app != null)
-                _coinText.text = _app.State.Data.Coins.ToString("N0");
+            if (_topBar != null && _topBar.CoinText != null && _app != null)
+                _topBar.CoinText.text = _app.State.Data.Coins.ToString("N0");
 
             if (!_engine.IsActive) return;
 

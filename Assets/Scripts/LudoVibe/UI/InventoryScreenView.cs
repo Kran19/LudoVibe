@@ -8,39 +8,34 @@ namespace LudoVibe
     /// Inventory Screen matching ludo.html 1:1: compact icon folder tabs (Red+Yellow pawns / Star dice)
     /// flush on the royal-blue panel, 3-column cream cards with downward triangle header notches,
     /// green equipped halo, and golden horizontal ad-unlock progress bars (0/5 ADS).
+    /// Serializes child UI references and pre-populates preview cards for Unity Edit Mode inspection.
     /// </summary>
     public sealed class InventoryScreenView : MonoBehaviour
     {
         private LudoVibeApp _app;
-        private TextMeshProUGUI _coinText;
-        private GameObject _adBanner;
-        private UnityEngine.UI.Image _tokensTabImg;
-        private UnityEngine.UI.Image _diceTabImg;
-        private RectTransform _tokensTabRt;
-        private RectTransform _diceTabRt;
-        private RectTransform _gridContent;
+
+        [SerializeField] private TopBarRefs _topBar;
+        [SerializeField] private BottomNavRefs _bottomNav;
+        [SerializeField] private UnityEngine.UI.Button _tokensTabBtn;
+        [SerializeField] private UnityEngine.UI.Button _diceTabBtn;
+        [SerializeField] private UnityEngine.UI.Image _tokensTabImg;
+        [SerializeField] private UnityEngine.UI.Image _diceTabImg;
+        [SerializeField] private RectTransform _tokensTabRt;
+        [SerializeField] private RectTransform _diceTabRt;
+        [SerializeField] private RectTransform _gridContent;
+
         private bool _showingDice;
 
         public bool ShowingDice => _showingDice;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        public void Build(RectTransform parent)
         {
-            _app = app;
             var (c, m, e) = Palette.LobbyGradient;
             var bg = UiKit.CreateImage("InvBg", parent, LudoArtFactory.GetRadialBgSprite("bg_lobby", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
             UiKit.CreatePatternBackground(parent);
 
-            UiKit.CreateTopBar(
-                parent,
-                showBack: true,
-                onBack: () => _app.GoScreen(ScreenId.Lobby),
-                onProfileClick: null,
-                onCoinClick: () => _app.GoScreen(ScreenId.Shop),
-                onSettingsClick: null,
-                out _coinText,
-                out _,
-                out _);
+            _topBar = UiKit.CreateTopBar(parent, showBack: true, showSettings: false);
 
             // Compact Folder-Style Icon Tabs Row (exact ludo.html .inv-tabs-row)
             var tabsRow = UiKit.CreateRect("TabsRow", parent);
@@ -50,9 +45,8 @@ namespace LudoVibe
             _tokensTabImg = UiKit.CreatePanel("TabTokens", tabsRow, "inv_tab_active", true);
             _tokensTabRt = _tokensTabImg.rectTransform;
             UiKit.SetAnchor(_tokensTabRt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), Vector2.zero, new Vector2(182f, 110f));
-            var tokBtn = _tokensTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
-            tokBtn.targetGraphic = _tokensTabImg;
-            tokBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); SetTab(false); });
+            _tokensTabBtn = _tokensTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            _tokensTabBtn.targetGraphic = _tokensTabImg;
 
             var redPawn = UiKit.CreateImage("RedPawn", _tokensTabRt, LudoArtFactory.GetTokenSprite("pawn", PlayerColor.Red), Color.white);
             UiKit.SetAnchor(redPawn.rectTransform, new Vector2(0.36f, 0.50f), new Vector2(0.36f, 0.50f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(68f, 68f));
@@ -65,9 +59,8 @@ namespace LudoVibe
             _diceTabImg = UiKit.CreatePanel("TabDice", tabsRow, "inv_tab_idle", true);
             _diceTabRt = _diceTabImg.rectTransform;
             UiKit.SetAnchor(_diceTabRt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(196f, 0f), new Vector2(182f, 96f));
-            var diceBtn = _diceTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
-            diceBtn.targetGraphic = _diceTabImg;
-            diceBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); SetTab(true); });
+            _diceTabBtn = _diceTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            _diceTabBtn.targetGraphic = _diceTabImg;
 
             var starDice = UiKit.CreateImage("StarDice", _diceTabRt, LudoArtFactory.GetDiceSprite("star", 5), Color.white);
             UiKit.SetAnchor(starDice.rectTransform, new Vector2(0.5f, 0.50f), new Vector2(0.5f, 0.50f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(66f, 66f));
@@ -92,41 +85,64 @@ namespace LudoVibe
             glg.childAlignment = TextAnchor.UpperCenter;
             _gridContent = content;
 
-            UiKit.CreateBottomNavBar(parent, ScreenId.Inventory, id => _app.GoScreen(id), mId => _app.OpenModal(mId), out _adBanner);
+            _bottomNav = UiKit.CreateBottomNavBar(parent, ScreenId.Inventory);
+
+            // Populate default 18-token preview grid so Inventory looks 100% rich in Edit Mode too
+            RebuildCards(new PlayerSaveData());
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
+            UiKit.BindTopBar(
+                _topBar,
+                onBack: () => _app.GoScreen(ScreenId.Lobby),
+                onProfileClick: null,
+                onCoinClick: () => _app.GoScreen(ScreenId.Shop),
+                onSettingsClick: null);
+
+            UiKit.BindButton(_tokensTabBtn, () => SetTab(false));
+            UiKit.BindButton(_diceTabBtn,   () => SetTab(true));
+            UiKit.BindBottomNavBar(_bottomNav, id => _app.GoScreen(id), mId => _app.OpenModal(mId));
         }
 
         public void SetTab(bool showDice)
         {
             _showingDice = showDice;
-            _tokensTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_idle" : "inv_tab_active");
-            _diceTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_active" : "inv_tab_idle");
-            _tokensTabRt.sizeDelta = new Vector2(182f, showDice ? 96f : 112f);
-            _diceTabRt.sizeDelta = new Vector2(182f, showDice ? 112f : 96f);
+            if (_tokensTabImg != null) _tokensTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_idle" : "inv_tab_active");
+            if (_diceTabImg != null) _diceTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_active" : "inv_tab_idle");
+            if (_tokensTabRt != null) _tokensTabRt.sizeDelta = new Vector2(182f, showDice ? 96f : 112f);
+            if (_diceTabRt != null) _diceTabRt.sizeDelta = new Vector2(182f, showDice ? 112f : 96f);
             RebuildCards();
         }
 
         public void Refresh(GameStateManager state)
         {
             if (state == null || state.Data == null) return;
-            if (_coinText != null) _coinText.text = state.Data.Coins.ToString("N0");
-            if (_adBanner != null) _adBanner.SetActive(state.Data.NoAdsDays <= 0);
+            if (_topBar != null && _topBar.CoinText != null) _topBar.CoinText.text = state.Data.Coins.ToString("N0");
+            if (_bottomNav != null && _bottomNav.AdBanner != null) _bottomNav.AdBanner.SetActive(state.Data.NoAdsDays <= 0);
             RebuildCards();
         }
 
-        private void RebuildCards()
+        private void RebuildCards(PlayerSaveData previewOverride = null)
         {
-            if (_gridContent == null || _app == null) return;
-            for (int i = _gridContent.childCount - 1; i >= 0; i--)
-                Destroy(_gridContent.GetChild(i).gameObject);
+            if (_gridContent == null) return;
+            if (previewOverride == null && (_app == null || _app.State == null)) return;
 
-            var state = _app.State;
+            for (int i = _gridContent.childCount - 1; i >= 0; i--)
+                UiKit.SafeDestroy(_gridContent.GetChild(i).gameObject);
+
+            var data = previewOverride ?? _app.State.Data;
+            var state = previewOverride == null ? _app.State : null;
+
             if (!_showingDice)
             {
                 foreach (var sk in GameCatalog.TokenSkins)
                 {
-                    bool owned = state.OwnsToken(sk.Id);
-                    bool equipped = state.Data.EquippedToken == sk.Id;
-                    int prog = state.GetAdProgress("t_" + sk.Id);
+                    bool owned = state != null ? state.OwnsToken(sk.Id) : data.OwnedTokens.Contains(sk.Id);
+                    bool equipped = data.EquippedToken == sk.Id;
+                    int prog = state != null ? state.GetAdProgress("t_" + sk.Id) : 0;
+                    string capturedId = sk.Id;
                     CreateInventoryCard(sk.DisplayName, sk.Header, owned, equipped, prog, sk.AdsRequired,
                         body =>
                         {
@@ -139,28 +155,29 @@ namespace LudoVibe
                             PlayerColor[] cols = { PlayerColor.Red, PlayerColor.Green, PlayerColor.Blue, PlayerColor.Yellow };
                             foreach (var pc in cols)
                             {
-                                var ti = UiKit.CreateImage($"P_{pc}", body, LudoArtFactory.GetTokenSprite(sk.Id, pc), Color.white);
+                                var ti = UiKit.CreateImage($"P_{pc}", body, LudoArtFactory.GetTokenSprite(capturedId, pc), Color.white);
                                 ti.preserveAspect = true;
                             }
                         },
-                        () => _app.OpenItemPreview(false, sk.Id));
+                        state != null ? () => _app.OpenItemPreview(false, capturedId) : (System.Action)null);
                 }
             }
             else
             {
                 foreach (var dk in GameCatalog.DiceSkins)
                 {
-                    bool owned = state.OwnsDice(dk.Id);
-                    bool equipped = state.Data.EquippedDice == dk.Id;
-                    int prog = state.GetAdProgress("d_" + dk.Id);
+                    bool owned = state != null ? state.OwnsDice(dk.Id) : data.OwnedDice.Contains(dk.Id);
+                    bool equipped = data.EquippedDice == dk.Id;
+                    int prog = state != null ? state.GetAdProgress("d_" + dk.Id) : 0;
+                    string capturedId = dk.Id;
                     CreateInventoryCard(dk.DisplayName, dk.Header, owned, equipped, prog, dk.AdsRequired,
                         body =>
                         {
-                            var di = UiKit.CreateImage("DiceIcon", body, LudoArtFactory.GetDiceSprite(dk.Id, 6), Color.white);
+                            var di = UiKit.CreateImage("DiceIcon", body, LudoArtFactory.GetDiceSprite(capturedId, 6), Color.white);
                             UiKit.SetAnchor(di.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(174f, 174f));
                             di.preserveAspect = true;
                         },
-                        () => _app.OpenItemPreview(true, dk.Id));
+                        state != null ? () => _app.OpenItemPreview(true, capturedId) : (System.Action)null);
                 }
             }
         }
@@ -203,11 +220,8 @@ namespace LudoVibe
             var btn = cardImg.gameObject.AddComponent<UnityEngine.UI.Button>();
             btn.targetGraphic = cardImg;
             holder.gameObject.AddComponent<UiButtonJuice>();
-            btn.onClick.AddListener(() =>
-            {
-                SfxManager.Instance?.Play(SfxId.Click);
-                onClick?.Invoke();
-            });
+            if (onClick != null)
+                UiKit.BindButton(btn, onClick);
 
             // Header bar with downward triangle notch (exact ludo.html .inv-card-hdr::after!)
             var hdrSpr = LudoArtFactory.GetTopRoundedPanelSprite($"inv_hdr_{headerStyle}", hdrTop, hdrBot, hdrTop, 14f, 0f);

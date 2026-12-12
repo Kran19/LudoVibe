@@ -15,21 +15,24 @@ namespace LudoVibe
     {
         private LudoVibeApp _app;
         private readonly SnakeLadderEngine _engine = new SnakeLadderEngine();
-        private TextMeshProUGUI _coinText;
-        private TextMeshProUGUI _statusPill;
-        private UnityEngine.UI.Image _diceWrapImg;
-        private UnityEngine.UI.Button _diceBtn;
-        private UnityEngine.UI.Image _diceFaceImg;
-        private RectTransform _diceRect;
-        private RectTransform _tokensLayer;
-        private UiParticleBurst _particles;
 
-        private readonly CanvasGroup[] _seatGroups = new CanvasGroup[4];
-        private readonly UnityEngine.UI.Image[] _seatAvatars = new UnityEngine.UI.Image[4];
-        private readonly RectTransform[] _seatRings = new RectTransform[4];
+        [SerializeField] private TopBarRefs _topBar;
+        [SerializeField] private TextMeshProUGUI _statusPill;
+        [SerializeField] private UnityEngine.UI.Image _diceWrapImg;
+        [SerializeField] private UnityEngine.UI.Button _diceBtn;
+        [SerializeField] private UnityEngine.UI.Image _diceFaceImg;
+        [SerializeField] private RectTransform _diceRect;
+        [SerializeField] private RectTransform _tokensLayer;
+        [SerializeField] private RectTransform _pfxHost;
+        [SerializeField] private UiParticleBurst _particles;
+        [SerializeField] private CanvasGroup[] _seatGroups = new CanvasGroup[4];
+        [SerializeField] private UnityEngine.UI.Image[] _seatAvatars = new UnityEngine.UI.Image[4];
+        [SerializeField] private RectTransform[] _seatRings = new RectTransform[4];
+        [SerializeField] private UnityEngine.UI.Button[] _quickSkinButtons = new UnityEngine.UI.Button[4];
+        [SerializeField] private UnityEngine.UI.Image[] _quickSkinHighlights = new UnityEngine.UI.Image[4];
+
         private readonly List<RectTransform> _playerTokens = new List<RectTransform>(4);
         private readonly List<UnityEngine.UI.Image> _playerTokenImgs = new List<UnityEngine.UI.Image>(4);
-        private readonly List<UnityEngine.UI.Image> _quickSkinHighlights = new List<UnityEngine.UI.Image>(4);
         private readonly string[] _quickSkinIds = { "pin", "pawn", "balloon", "heart" };
 
         private Coroutine _turnRoutine;
@@ -38,25 +41,14 @@ namespace LudoVibe
 
         public SnakeLadderEngine Engine => _engine;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        public void Build(RectTransform parent)
         {
-            _app = app;
-
             var (c, m, e) = Palette.GetArenaGradient(ArenaTheme.Emerald);
             var bg = UiKit.CreateImage("SnakeBg", parent, LudoArtFactory.GetRadialBgSprite("bg_arena_Emerald", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
             UiKit.CreatePatternBackground(parent);
 
-            UiKit.CreateTopBar(
-                parent,
-                showBack: true,
-                onBack: () => _app.OpenPauseSettings(),
-                onProfileClick: null,
-                onCoinClick: () => _app.ShowToast($"Snake & Ladder Pot: {_engine.PotPrize:N0} Coins!"),
-                onSettingsClick: () => _app.OpenPauseSettings(),
-                out _coinText,
-                out _,
-                out _);
+            _topBar = UiKit.CreateTopBar(parent, showBack: true, showSettings: true);
 
             // Top Row (Seat 1 TL, Status Pill Center, Seat 2 TR)
             var topRow = UiKit.CreateRect("TopAvatarsRow", parent);
@@ -89,10 +81,9 @@ namespace LudoVibe
             _tokensLayer = UiKit.CreateRect("SnakeTokensLayer", boardOuter.transform);
             UiKit.StretchFill(_tokensLayer, 12f, 12f, 12f, 12f);
 
-            var pfxRect = UiKit.CreateRect("SnakePfxLayer", boardOuter.transform);
-            UiKit.StretchFill(pfxRect, 12f, 12f, 12f, 12f);
-            _particles = pfxRect.gameObject.AddComponent<UiParticleBurst>();
-            _particles.Initialize(pfxRect, 48);
+            _pfxHost = UiKit.CreateRect("SnakePfxLayer", boardOuter.transform);
+            UiKit.StretchFill(_pfxHost, 12f, 12f, 12f, 12f);
+            _particles = _pfxHost.gameObject.AddComponent<UiParticleBurst>();
 
             // Bottom Row (Seat 0 BL + Dice IMMEDIATELY BESIDE IT, Seat 3 BR — exact ludo.html!)
             var botRow = UiKit.CreateRect("BottomAvatarsRow", parent);
@@ -106,9 +97,8 @@ namespace LudoVibe
             _diceBtn = _diceWrapImg.gameObject.AddComponent<UnityEngine.UI.Button>();
             _diceBtn.targetGraphic = _diceWrapImg;
             _diceWrapImg.gameObject.AddComponent<UiButtonJuice>();
-            _diceBtn.onClick.AddListener(OnDiceClicked);
 
-            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
+            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite("white", 6), Color.white);
             UiKit.StretchFill(_diceFaceImg.rectTransform, 14f, 14f, 14f, 14f);
 
             // Inline Quick Pawn Switcher Bar (exact ludo.html .quick-pill)
@@ -124,15 +114,47 @@ namespace LudoVibe
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
+            _quickSkinButtons = new UnityEngine.UI.Button[_quickSkinIds.Length];
+            _quickSkinHighlights = new UnityEngine.UI.Image[_quickSkinIds.Length];
             for (int i = 0; i < _quickSkinIds.Length; i++)
             {
                 string skinId = _quickSkinIds[i];
-                var btn = UiKit.CreateGlossyButton($"QuickSkin_{skinId}", quickBar.transform, string.Empty, "dark", 20f, () => SwitchQuickSkin(skinId));
-                var bgImg = btn.GetComponent<UnityEngine.UI.Image>();
-                _quickSkinHighlights.Add(bgImg);
+                var btn = UiKit.CreateGlossyButton($"QuickSkin_{skinId}", quickBar.transform, string.Empty, i == 0 ? "dice_slot_ready" : "dark", 20f, null);
+                _quickSkinButtons[i] = btn;
+                _quickSkinHighlights[i] = btn.GetComponent<UnityEngine.UI.Image>();
                 var ic = UiKit.CreateImage("Ic", btn.transform, LudoArtFactory.GetTokenSprite(skinId, SnakeLadderEngine.SeatColors[i]), Color.white);
                 UiKit.StretchFill(ic.rectTransform, 10f, 10f, 8f, 10f);
                 ic.preserveAspect = true;
+            }
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
+
+            if (_particles != null && _particles.PoolSize == 0 && _pfxHost != null)
+                _particles.Initialize(_pfxHost, 48);
+
+            UiKit.BindTopBar(
+                _topBar,
+                onBack: () => _app.OpenPauseSettings(),
+                onProfileClick: null,
+                onCoinClick: () => _app.ShowToast($"Snake & Ladder Pot: {_engine.PotPrize:N0} Coins!"),
+                onSettingsClick: () => _app.OpenPauseSettings());
+
+            if (_diceBtn != null)
+            {
+                _diceBtn.onClick.RemoveAllListeners();
+                _diceBtn.onClick.AddListener(OnDiceClicked);
+            }
+
+            if (_quickSkinButtons != null)
+            {
+                for (int i = 0; i < _quickSkinButtons.Length && i < _quickSkinIds.Length; i++)
+                {
+                    string capturedSkin = _quickSkinIds[i];
+                    UiKit.BindButton(_quickSkinButtons[i], () => SwitchQuickSkin(capturedSkin));
+                }
             }
         }
 
@@ -269,12 +291,19 @@ namespace LudoVibe
 
         public void RefreshVisuals()
         {
-            if (_coinText != null && _app != null)
-                _coinText.text = _app.State.Data.Coins.ToString("N0");
+            if (_app == null || _app.State == null) return;
+            if (_topBar != null && _topBar.CoinText != null)
+                _topBar.CoinText.text = _app.State.Data.Coins.ToString("N0");
 
             string skin = _app.State.Data.EquippedToken;
-            for (int i = 0; i < _quickSkinHighlights.Count; i++)
-                _quickSkinHighlights[i].sprite = LudoArtFactory.GetButtonSprite(_quickSkinIds[i] == skin ? "dice_slot_ready" : "dark");
+            if (_quickSkinHighlights != null)
+            {
+                for (int i = 0; i < _quickSkinHighlights.Length && i < _quickSkinIds.Length; i++)
+                {
+                    if (_quickSkinHighlights[i] != null)
+                        _quickSkinHighlights[i].sprite = LudoArtFactory.GetButtonSprite(_quickSkinIds[i] == skin ? "dice_slot_ready" : "dark");
+                }
+            }
 
             if (!_engine.IsActive) return;
 

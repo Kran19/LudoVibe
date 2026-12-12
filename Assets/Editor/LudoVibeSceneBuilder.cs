@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -10,14 +11,25 @@ using UnityEngine.UI;
 namespace LudoVibe.Editor
 {
     /// <summary>
-    /// Builds and wires Assets/Scenes/Main.unity cleanly with URP 2D Camera, Global Light 2D, Global Volume,
-    /// InputSystem EventSystem, ScreenSpaceCamera Canvas (1080x1920), SfxManager, and LudoVibeApp.
+    /// Builds and bakes Assets/Scenes/Main.unity cleanly with URP 2D Camera, Global Light 2D, Global Volume,
+    /// InputSystem EventSystem, ScreenSpaceCamera Canvas (1080x1920), SfxManager, LudoVibeApp,
+    /// AND the complete serialized 5-screen UI hierarchy backed by persisted PNG Sprite assets so it renders
+    /// and is directly editable in Unity Edit Mode.
     /// </summary>
     public static class LudoVibeSceneBuilder
     {
         [MenuItem("Ludo Vibe/Rebuild Main Scene")]
         public static void RebuildMainScene()
         {
+            // 0. Ensure rounded display font + all baked PNG sprite assets exist on disk before building scene UI
+            if (AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/Resources/Fonts/LudoDisplay SDF.asset") == null)
+            {
+                LudoFontBuilder.BuildDisplayFontAndMaterials();
+            }
+
+            LudoArtBaker.BakeAllSpritesToAssets();
+            LudoArtFactory.ResetCache();
+
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 1. Main Camera (2D Ortho, Deep Navy background, Post-Processing ON)
@@ -80,9 +92,37 @@ namespace LudoVibe.Editor
 
             var appGo = new GameObject("LudoVibeApp");
             var app = appGo.AddComponent<LudoVibeApp>();
-            var so = new SerializedObject(app);
-            so.FindProperty("rootCanvas").objectReferenceValue = canvas;
-            so.ApplyModifiedPropertiesWithoutUndo();
+
+            // 7. Bake the complete 5-screen UI hierarchy into MainCanvas in Edit Mode!
+            app.BuildBakedUiHierarchy(canvas);
+
+            // 8. Verify zero unserialized in-memory sprites/textures exist anywhere in the baked Canvas
+            int imageCount = 0;
+            int nonPersistedSprites = 0;
+            foreach (var img in canvasGo.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                if (img.sprite != null)
+                {
+                    imageCount++;
+                    if (!AssetDatabase.Contains(img.sprite))
+                    {
+                        nonPersistedSprites++;
+                        Debug.LogError($"[LudoVibe] Unpersisted Sprite '{img.sprite.name}' on '{GetPath(img.transform)}' — add it to LudoArtBaker!");
+                    }
+                }
+            }
+            int nonPersistedTextures = 0;
+            foreach (var raw in canvasGo.GetComponentsInChildren<UnityEngine.UI.RawImage>(true))
+            {
+                if (raw.texture != null && !AssetDatabase.Contains(raw.texture))
+                {
+                    nonPersistedTextures++;
+                    Debug.LogError($"[LudoVibe] Unpersisted Texture '{raw.texture.name}' on '{GetPath(raw.transform)}' — add it to LudoArtBaker!");
+                }
+            }
+
+            EditorUtility.SetDirty(app);
+            EditorSceneManager.MarkSceneDirty(scene);
 
             const string scenePath = "Assets/Scenes/Main.unity";
             EditorSceneManager.SaveScene(scene, scenePath);
@@ -91,7 +131,19 @@ namespace LudoVibe.Editor
                 new EditorBuildSettingsScene(scenePath, true)
             };
             AssetDatabase.SaveAssets();
-            Debug.Log("[LudoVibe] Rebuilt Assets/Scenes/Main.unity cleanly.");
+
+            Debug.Log($"[LudoVibe] Rebuilt & baked {scenePath} cleanly ({imageCount} persisted Sprite refs, {nonPersistedSprites} unpersisted sprites, {nonPersistedTextures} unpersisted textures).");
+        }
+
+        private static string GetPath(Transform t)
+        {
+            string path = t.name;
+            while (t.parent != null)
+            {
+                t = t.parent;
+                path = t.name + "/" + path;
+            }
+            return path;
         }
     }
 }

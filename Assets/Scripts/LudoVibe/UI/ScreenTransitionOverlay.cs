@@ -12,11 +12,11 @@ namespace LudoVibe
     /// </summary>
     public sealed class ScreenTransitionOverlay : MonoBehaviour
     {
-        private UnityEngine.UI.Image _fadeImage;
-        private UnityEngine.UI.Image _flashImage;
-        private RectTransform _toastRect;
-        private TextMeshProUGUI _toastText;
-        private CanvasGroup _toastCg;
+        [SerializeField] private UnityEngine.UI.Image _fadeImage;
+        [SerializeField] private UnityEngine.UI.Image _flashImage;
+        [SerializeField] private RectTransform _toastRect;
+        [SerializeField] private TextMeshProUGUI _toastText;
+        [SerializeField] private CanvasGroup _toastCg;
 
         private Coroutine _fadeCo;
         private Coroutine _flashCo;

@@ -14,8 +14,8 @@ namespace LudoVibe
     public sealed class ModalManager : MonoBehaviour
     {
         private LudoVibeApp _app;
-        private GameObject _backdropGo;
-        private RectTransform _modalHost;
+        [SerializeField] private GameObject _backdropGo;
+        [SerializeField] private RectTransform _modalHost;
         private ModalId _activeModal = ModalId.None;
         private bool _spinning;
         private float _wheelAngle;
@@ -29,10 +29,8 @@ namespace LudoVibe
 
         public ModalId ActiveModal => _activeModal;
 
-        public void Build(LudoVibeApp app, RectTransform parent)
+        public void Build(RectTransform parent)
         {
-            _app = app;
-
             var bg = UiKit.CreateImage("ModalBackdrop", parent, null, Palette.Hex("#040C22", 0.90f), true);
             UiKit.StretchFill(bg.rectTransform);
             _backdropGo = bg.gameObject;
@@ -41,6 +39,11 @@ namespace LudoVibe
             UiKit.StretchFill(_modalHost, 44f, 44f, 64f, 64f);
 
             _backdropGo.SetActive(false);
+        }
+
+        public void BindRuntime(LudoVibeApp app)
+        {
+            _app = app;
         }
 
         public void Close(bool silent = false)
@@ -824,6 +827,7 @@ namespace LudoVibe
             spinBtn.onClick.AddListener(() =>
             {
                 if (_spinning) return;
+                SfxManager.Instance?.Play(SfxId.Click);
                 StartCoroutine(SpinWheelRoutine(wheelRt, spinBtn));
             });
         }

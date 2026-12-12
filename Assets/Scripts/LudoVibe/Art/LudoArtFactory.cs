@@ -14,7 +14,20 @@ namespace LudoVibe
         private static readonly Dictionary<string, Sprite> Cache = new Dictionary<string, Sprite>(256);
         private static readonly Dictionary<string, Texture2D> TexCache = new Dictionary<string, Texture2D>(16);
 
+        /// <summary>When true (during Editor PNG baking), skips Resources.Load and generates fresh textures.</summary>
+        public static bool BypassBakedResources;
+
+        /// <summary>Optional Editor hook invoked whenever a procedural texture/sprite is generated: (key, tex, border, isRepeatTexture).</summary>
+        public static Action<string, Texture2D, Vector4, bool> OnTextureGenerated;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticsOnPlay()
+        {
+            BypassBakedResources = false;
+            OnTextureGenerated = null;
+            ResetCache();
+        }
+
         public static void ResetCache()
         {
             Cache.Clear();
@@ -23,15 +36,33 @@ namespace LudoVibe
 
         private static bool TryGet(string key, out Sprite s)
         {
-            return Cache.TryGetValue(key, out s) && s != null && s.texture != null;
+            if (Cache.TryGetValue(key, out s) && s != null && s.texture != null)
+                return true;
+
+            if (!BypassBakedResources)
+            {
+                s = Resources.Load<Sprite>("Art/LudoVibe/" + key);
+                if (s != null)
+                {
+                    Cache[key] = s;
+                    return true;
+                }
+            }
+
+            s = null;
+            return false;
         }
 
-        private static Sprite MakeSprite(Texture2D tex, Vector4 border = default, float ppu = 100f)
+        private static Sprite MakeSprite(string key, Texture2D tex, Vector4 border = default, float ppu = 100f)
         {
+            tex.name = key;
             tex.filterMode = FilterMode.Bilinear;
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.Apply(false, false);
-            return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), ppu, 0, SpriteMeshType.FullRect, border);
+            OnTextureGenerated?.Invoke(key, tex, border, false);
+            var spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), ppu, 0, SpriteMeshType.FullRect, border);
+            spr.name = key;
+            return Cache[key] = spr;
         }
 
         private static Color[] BlankPixels(int w, int h, Color c = default)
@@ -427,7 +458,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 31.5f, 31.5f, 29f, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetRoundedPanelSprite(
@@ -497,7 +528,7 @@ namespace LudoVibe
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
             int b = Mathf.Clamp(Mathf.RoundToInt(radius + pad + lipHeight + 2f), 14, 38);
-            return Cache[key] = MakeSprite(tex, new Vector4(b, b, b, b));
+            return MakeSprite(key, tex, new Vector4(b, b, b, b));
         }
 
         public static Sprite GetTopRoundedPanelSprite(string key, Color top, Color bot, Color border, float radius = 16f, float borderW = 2.5f)
@@ -511,7 +542,7 @@ namespace LudoVibe
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
             int b = Mathf.Clamp(Mathf.RoundToInt(radius + pad + 2f), 14, 30);
-            return Cache[key] = MakeSprite(tex, new Vector4(b, 8, b, b));
+            return MakeSprite(key, tex, new Vector4(b, 8, b, b));
         }
 
         public static Sprite GetButtonSprite(string style)
@@ -636,7 +667,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetCloseCircleSprite()
@@ -654,7 +685,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(33, 63), new Vector2(63, 33), 5.2f, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetBadgeCircleSprite(bool goldRim)
@@ -669,7 +700,7 @@ namespace LudoVibe
             DrawEllipse(px, sz, sz, 48, 66, 26, 12, new Color(1f, 0.45f, 0.52f, 0.45f));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNotchDownSprite(Color color)
@@ -681,7 +712,7 @@ namespace LudoVibe
             DrawPolygon(px, w, h, new[] { new Vector2(2, 19), new Vector2(34, 19), new Vector2(18, 2) }, color);
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetRoundedSunburstSprite(string key, Color a, Color b, Color border, Color lip)
@@ -724,7 +755,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetRoundedMaskSprite(float radius = 24f)
@@ -737,7 +768,7 @@ namespace LudoVibe
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
             int b = Mathf.Clamp(Mathf.RoundToInt(radius + 4f), 16, 40);
-            return Cache[key] = MakeSprite(tex, new Vector4(b, b, b, b));
+            return MakeSprite(key, tex, new Vector4(b, b, b, b));
         }
 
         public static Sprite GetRadialBgSprite(string key, Color center, Color mid, Color edge)
@@ -759,13 +790,18 @@ namespace LudoVibe
             }
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Texture2D GetTilePatternTexture()
         {
             const string key = "ludo_tile_pattern";
             if (TexCache.TryGetValue(key, out var t) && t != null) return t;
+            if (!BypassBakedResources)
+            {
+                t = Resources.Load<Texture2D>("Art/LudoVibe/" + key);
+                if (t != null) return TexCache[key] = t;
+            }
             const int sz = 128;
             var px = BlankPixels(sz, sz);
             Color line = new Color(1f, 1f, 1f, 0.11f);
@@ -788,10 +824,12 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(4, 68), new Vector2(124, 68), 1.2f, line);
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            tex.name = key;
             tex.SetPixels(px);
             tex.wrapMode = TextureWrapMode.Repeat;
             tex.filterMode = FilterMode.Bilinear;
             tex.Apply(false, false);
+            OnTextureGenerated?.Invoke(key, tex, Vector4.zero, true);
             return TexCache[key] = tex;
         }
 
@@ -819,7 +857,7 @@ namespace LudoVibe
             }
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetAwningSprite()
@@ -842,7 +880,7 @@ namespace LudoVibe
             }
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== COINS, META, NAV & UTILITY ICONS ====================
@@ -870,7 +908,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 48, 38, 2.0f, Palette.Hex("#8C3300"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetCoinStackSprite()
@@ -892,7 +930,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 74, 42, 8.5f, Palette.Hex("#FFF38A"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNoAdsSprite()
@@ -911,7 +949,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(26, 86), new Vector2(86, 26), 1.8f, Palette.Hex("#FF9EA8"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetSpinMiniSprite()
@@ -939,7 +977,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, half, half, 11f, Color.white, 3f, Palette.Hex("#8C3D00"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetFbTileSprite()
@@ -959,7 +997,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 73, 22, 8f, Palette.Hex("#FFE047"), 1.5f, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNavLockSprite()
@@ -978,7 +1016,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(40, 28), new Vector2(40, 20), 2.5f, Palette.Hex("#334155"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNavDiceSprite()
@@ -996,7 +1034,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 53, 27, 5.2f, pip);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNavHomeSprite()
@@ -1020,7 +1058,7 @@ namespace LudoVibe
             DrawRoundBox(px, sz, sz, 44, 24, 9, 12, 4, Palette.Hex("#A84C00"), Palette.Hex("#6B2A00"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetNavShopSprite()
@@ -1043,7 +1081,7 @@ namespace LudoVibe
             DrawPolygon(px, sz, sz, new[] { new Vector2(54, 52), new Vector2(53, 70), new Vector2(63, 70), new Vector2(66, 52) }, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetEditPencilSprite()
@@ -1058,7 +1096,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(30, 12), new Vector2(54, 12), 3f, c);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetPlayTriangleSprite()
@@ -1070,7 +1108,7 @@ namespace LudoVibe
             DrawPolygon(px, sz, sz, new[] { new Vector2(12, 8), new Vector2(40, 24), new Vector2(12, 40) }, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetCheckmarkSprite()
@@ -1083,7 +1121,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(26, 17), new Vector2(52, 47), 5.2f, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetCrownSprite()
@@ -1098,7 +1136,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, 52, 45, 3.2f, Palette.Hex("#48E5FF"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetSilhouetteSprite()
@@ -1114,7 +1152,7 @@ namespace LudoVibe
                 for (int x = 0; x < sz; x++) px[y * sz + x].a = 0f;
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetWheelPointerSprite()
@@ -1127,7 +1165,7 @@ namespace LudoVibe
             DrawCircle(px, w, h, 36, 56, 7f, Color.white);
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetStarSprite()
@@ -1146,7 +1184,7 @@ namespace LudoVibe
             DrawPolygon(px, sz, sz, pts, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetCenterFinishSprite()
@@ -1163,7 +1201,7 @@ namespace LudoVibe
             DrawPolygon(px, sz, sz, new[] { new Vector2(0, 0), new Vector2(sz, 0), c }, Palette.Hex("#E00C0C"), 2.6f, Palette.Hex("#121212"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetGearSprite()
@@ -1183,7 +1221,7 @@ namespace LudoVibe
                     if ((x - 32) * (x - 32) + (y - 32) * (y - 32) < 81) px[y * sz + x].a = 0f;
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetBackArrowSprite()
@@ -1196,7 +1234,7 @@ namespace LudoVibe
             DrawThickLine(px, sz, sz, new Vector2(20, 32), new Vector2(40, 14), 5f, Color.white);
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetTurnRingSprite()
@@ -1228,7 +1266,7 @@ namespace LudoVibe
             }
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetSpinWheelSprite()
@@ -1267,7 +1305,7 @@ namespace LudoVibe
             DrawCircle(px, sz, sz, half, half, 24f, Palette.Hex("#FFE652"), 4f, Palette.Hex("#7A3100"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== 1:1 HERO LOGO & 4 MODE ARTWORKS ====================
@@ -1330,7 +1368,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         private static void DrawPawnMini(Color[] px, int w, int h, float cx, float cy, Color main, Color headCol, Color dark, float sc = 1f)
@@ -1475,7 +1513,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== ALL 18 TOKEN SKINS x 4 COLORS ====================
@@ -1622,7 +1660,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         private static void DrawFlagCoin(Color[] px, int sz, string flagId, Color ringMain, Color ringDark)
@@ -1723,7 +1761,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== 4 BAROQUE-FRAMED CHARACTER AVATARS ====================
@@ -1785,7 +1823,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== 5 CARTOON EMOJI REACTION SPRITES (ludo.html) ====================
@@ -1863,7 +1901,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== SNAKE & LADDER BOARD OVERLAY (512x512) ====================
@@ -1945,7 +1983,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         // ==================== LIVEOPS POPUP HERO ARTWORKS ====================
@@ -1979,7 +2017,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetFbHeroSprite()
@@ -2015,7 +2053,7 @@ namespace LudoVibe
 
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetTreasureChestSprite()
@@ -2046,7 +2084,7 @@ namespace LudoVibe
             DrawPolygon(px, sz, sz, new[] { new Vector2(90, 76), new Vector2(110, 76), new Vector2(107, 52), new Vector2(100, 44), new Vector2(93, 52) }, Palette.Hex("#FFE047"), 3f, Palette.Hex("#7A3900"));
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
 
         public static Sprite GetRetroTvSprite()
@@ -2069,7 +2107,7 @@ namespace LudoVibe
             DrawCircle(px, w, h, 155, 52, 9f, Palette.Hex("#FF4B64"), 2.5f, Color.white);
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
-            return Cache[key] = MakeSprite(tex);
+            return MakeSprite(key, tex);
         }
     }
 }
