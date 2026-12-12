@@ -38,6 +38,8 @@ namespace LudoVibe
         private Coroutine _turnRoutine;
         private bool _dicePulsing;
         private bool _diceTumbling;
+        private int _animatingPlayerIdx = -1;
+        private readonly List<Vector2> _playerTargetPositions = new List<Vector2>(4);
 
         public SnakeLadderEngine Engine => _engine;
 
@@ -235,7 +237,7 @@ namespace LudoVibe
             }
 
             RebuildTokens();
-            RefreshVisuals();
+            RefreshVisuals(instant: true);
         }
 
         public void RestartMatch()
@@ -249,6 +251,14 @@ namespace LudoVibe
             _turnRoutine = null;
             _dicePulsing = false;
             _diceTumbling = false;
+            _animatingPlayerIdx = -1;
+            if (_diceFaceImg != null)
+            {
+                _diceFaceImg.rectTransform.anchoredPosition = Vector2.zero;
+                _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
+                _diceFaceImg.rectTransform.localScale = Vector3.one;
+            }
+            if (_diceRect != null) _diceRect.localScale = Vector3.one;
             _engine.Stop();
         }
 
@@ -258,6 +268,7 @@ namespace LudoVibe
                 Destroy(_tokensLayer.GetChild(i).gameObject);
             _playerTokens.Clear();
             _playerTokenImgs.Clear();
+            _playerTargetPositions.Clear();
 
             string skin = _app.State.Data.EquippedToken;
             for (int i = 0; i < _engine.Players.Count; i++)
@@ -270,6 +281,7 @@ namespace LudoVibe
                 img.rectTransform.sizeDelta = new Vector2(84f, 84f);
                 _playerTokens.Add(img.rectTransform);
                 _playerTokenImgs.Add(img);
+                _playerTargetPositions.Add(GetPlayerLocalPos(i, p.Tile));
             }
         }
 
@@ -289,7 +301,9 @@ namespace LudoVibe
             return new Vector2((n.x + ox) * sz - half, (n.y + oy) * sz - half);
         }
 
-        public void RefreshVisuals()
+        public void RefreshVisuals() => RefreshVisuals(false);
+
+        public void RefreshVisuals(bool instant)
         {
             if (_app == null || _app.State == null) return;
             if (_topBar != null && _topBar.CoinText != null)
@@ -312,7 +326,8 @@ namespace LudoVibe
             {
                 bool activeTurn = i == _engine.TurnIndex;
                 _seatRings[i].gameObject.SetActive(activeTurn);
-                _seatAvatars[i].rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
+                if (instant)
+                    _seatAvatars[i].rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
             }
 
             if (!_diceTumbling)
@@ -330,7 +345,10 @@ namespace LudoVibe
             {
                 var p = _engine.Players[i];
                 _playerTokenImgs[i].sprite = LudoArtFactory.GetTokenSprite(skin, p.Color);
-                _playerTokens[i].anchoredPosition = GetPlayerLocalPos(i, p.Tile);
+                Vector2 target = GetPlayerLocalPos(i, p.Tile);
+                if (i < _playerTargetPositions.Count) _playerTargetPositions[i] = target;
+                if (instant && i != _animatingPlayerIdx)
+                    _playerTokens[i].anchoredPosition = target;
             }
         }
 
@@ -363,60 +381,60 @@ namespace LudoVibe
             SfxManager.Instance?.Play(SfxId.Dice);
 
             string diceSkin = _app.State.Data.EquippedDice;
-            for (int i = 0; i < 6; i++)
-            {
-                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, Random.Range(1, 7));
-                _diceFaceImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, i * 60f);
-                yield return new WaitForSeconds(0.06f);
-            }
-            _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
-            _diceTumbling = false;
-
             int rolled = _engine.RollDice(forcedValue);
-            _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, rolled);
-            StartCoroutine(Ease.ScalePop(_diceRect, Vector3.one, 1.18f, 0.16f, false));
+
+            // Silky 60fps physical dice shuffle with continuous decelerating tumble & landing settle
+            yield return Ease.AnimateDiceShuffle(_diceRect, _diceFaceImg, diceSkin, rolled);
+            _diceTumbling = false;
 
             int pIdx = _engine.TurnIndex;
             var p = _engine.CurrentPlayer;
             if (p.Tile + rolled > 100)
             {
                 _app.ShowToast($"{p.Name} needs exact {100 - p.Tile} to finish!");
-                yield return new WaitForSeconds(0.6f);
+                yield return new WaitForSeconds(0.55f);
                 FinishTurn(false);
                 yield break;
             }
 
+            _animatingPlayerIdx = pIdx;
+            RectTransform tokRt = _playerTokens[pIdx];
+            tokRt.SetAsLastSibling();
+
             for (int s = 0; s < rolled; s++)
             {
-                if (!_engine.IsActive) yield break;
-                p.Tile++;
-                SfxManager.Instance?.Play(SfxId.Step);
-                Vector2 target = GetPlayerLocalPos(pIdx, p.Tile);
-                RectTransform tokRt = _playerTokens[pIdx];
-                Vector2 start = tokRt.anchoredPosition;
-                yield return Ease.Tween(0.14f, u =>
+                if (!_engine.IsActive)
                 {
-                    float arc = Mathf.Sin(u * Mathf.PI) * 24f;
-                    tokRt.anchoredPosition = Vector2.Lerp(start, target, u) + new Vector2(0f, arc);
-                }, Ease.Linear, false);
+                    _animatingPlayerIdx = -1;
+                    yield break;
+                }
+                Vector2 fromPos = tokRt.anchoredPosition;
+                p.Tile++;
+                Vector2 toPos = GetPlayerLocalPos(pIdx, p.Tile);
+                if (pIdx < _playerTargetPositions.Count) _playerTargetPositions[pIdx] = toPos;
+
+                SfxManager.Instance?.Play(SfxId.Step, 0.08f);
+                yield return Ease.AnimateTokenHop(tokRt, fromPos, toPos, Vector3.one, Vector3.one, 0.165f, 34f, 9f);
             }
 
             if (SnakeLadderEngine.Ladders.TryGetValue(p.Tile, out int ladderDest))
             {
                 SfxManager.Instance?.Play(SfxId.Ladder);
                 _app.ShowToast($"{p.Name} climbed Ladder {p.Tile} -> {ladderDest}!");
-                yield return GlideToken(pIdx, ladderDest, 0.36f);
+                yield return ClimbLadderRoutine(pIdx, ladderDest);
                 p.Tile = ladderDest;
+                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(ladderDest), Palette.GoldBright, 20);
             }
             else if (SnakeLadderEngine.Snakes.TryGetValue(p.Tile, out int snakeDest))
             {
                 SfxManager.Instance?.Play(SfxId.Snake);
                 _app.ShowToast($"Oops! {p.Name} slid Snake {p.Tile} -> {snakeDest}!");
-                yield return GlideToken(pIdx, snakeDest, 0.42f);
+                yield return SlideSnakeRoutine(pIdx, p.Tile, snakeDest);
                 p.Tile = snakeDest;
             }
 
-            RefreshVisuals();
+            _animatingPlayerIdx = -1;
+            RefreshVisuals(false);
 
             if (p.Tile == 100)
             {
@@ -432,15 +450,68 @@ namespace LudoVibe
             FinishTurn(rolled == 6);
         }
 
-        private IEnumerator GlideToken(int pIdx, int destTile, float dur)
+        private IEnumerator ClimbLadderRoutine(int pIdx, int destTile)
         {
             RectTransform rt = _playerTokens[pIdx];
             Vector2 from = rt.anchoredPosition;
             Vector2 to = GetPlayerLocalPos(pIdx, destTile);
-            yield return Ease.Tween(dur, u =>
+            if (pIdx < _playerTargetPositions.Count) _playerTargetPositions[pIdx] = to;
+
+            const float dur = 0.52f;
+            float t = 0f;
+            while (t < dur)
             {
-                rt.anchoredPosition = Vector2.Lerp(from, to, u);
-            }, Ease.InOutQuad, false);
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                float climbT = Ease.InOutSine(u);
+                float rungHop = Mathf.Abs(Mathf.Sin(u * Mathf.PI * 5f)) * 12f;
+                float sway = Mathf.Sin(u * Mathf.PI * 5f) * 7f;
+                float sc = 1f + Mathf.Sin(u * Mathf.PI) * 0.14f;
+
+                rt.anchoredPosition = Vector2.Lerp(from, to, climbT) + new Vector2(0f, rungHop);
+                rt.localRotation = Quaternion.Euler(0f, 0f, sway);
+                rt.localScale = Vector3.one * sc;
+                yield return null;
+            }
+
+            rt.anchoredPosition = to;
+            rt.localRotation = Quaternion.identity;
+            rt.localScale = Vector3.one;
+            yield return Ease.ScalePop(rt, Vector3.one, 1.22f, 0.16f, false);
+        }
+
+        private IEnumerator SlideSnakeRoutine(int pIdx, int headTile, int tailTile)
+        {
+            RectTransform rt = _playerTokens[pIdx];
+            Vector2 p0 = rt.anchoredPosition;
+            Vector2 p3 = GetPlayerLocalPos(pIdx, tailTile);
+            if (pIdx < _playerTargetPositions.Count) _playerTargetPositions[pIdx] = p3;
+
+            // Follow the exact cubic Bezier curve painted on the Snake & Ladder board overlay!
+            Vector2 d = p3 - p0;
+            Vector2 p1 = p0 + d * 0.25f + new Vector2(-d.y, d.x) * 0.24f;
+            Vector2 p2 = p0 + d * 0.75f + new Vector2(d.y, -d.x) * 0.24f;
+
+            const float dur = 0.62f;
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Ease.InOutSine(Mathf.Clamp01(t / dur));
+                float omt = 1f - u;
+                Vector2 cur = omt * omt * omt * p0 + 3f * omt * omt * u * p1 + 3f * omt * u * u * p2 + u * u * u * p3;
+                float wiggle = Mathf.Sin(u * Mathf.PI * 4f) * 16f;
+                float sc = 1f - Mathf.Sin(u * Mathf.PI) * 0.10f;
+
+                rt.anchoredPosition = cur;
+                rt.localRotation = Quaternion.Euler(0f, 0f, wiggle);
+                rt.localScale = Vector3.one * sc;
+                yield return null;
+            }
+
+            rt.anchoredPosition = p3;
+            rt.localRotation = Quaternion.identity;
+            rt.localScale = Vector3.one;
         }
 
         private void FinishTurn(bool bonus)
@@ -465,15 +536,40 @@ namespace LudoVibe
         private void Update()
         {
             float t = Time.unscaledTime;
+            float dt = Time.unscaledDeltaTime;
+            float seatDamp = Ease.Damp(12f, dt);
+            float tokDamp = Ease.Damp(16f, dt);
+
             for (int i = 0; i < 4; i++)
             {
                 if (_seatRings[i] != null && _seatRings[i].gameObject.activeSelf)
-                    _seatRings[i].Rotate(0f, 0f, -85f * Time.unscaledDeltaTime);
+                    _seatRings[i].Rotate(0f, 0f, -85f * dt);
+
+                if (_seatAvatars[i] != null)
+                {
+                    bool activeTurn = _engine.IsActive && i == _engine.TurnIndex;
+                    _seatAvatars[i].rectTransform.localScale = Vector3.Lerp(
+                        _seatAvatars[i].rectTransform.localScale,
+                        activeTurn ? Vector3.one * 1.1f : Vector3.one,
+                        seatDamp);
+                }
             }
+
             if (_dicePulsing && _diceRect != null)
-                _diceRect.localScale = Vector3.one * (1f + Mathf.Sin(t * 5.2f) * 0.065f);
+            {
+                float s = 1f + Mathf.Sin(t * 5.2f) * 0.065f;
+                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one * s, Ease.Damp(18f, dt));
+            }
             else if (!_diceTumbling && _diceRect != null)
-                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one, Time.unscaledDeltaTime * 10f);
+            {
+                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one, Ease.Damp(12f, dt));
+            }
+
+            for (int i = 0; i < _playerTokens.Count && i < _playerTargetPositions.Count; i++)
+            {
+                if (i == _animatingPlayerIdx || _playerTokens[i] == null) continue;
+                _playerTokens[i].anchoredPosition = Vector2.Lerp(_playerTokens[i].anchoredPosition, _playerTargetPositions[i], tokDamp);
+            }
         }
     }
 }

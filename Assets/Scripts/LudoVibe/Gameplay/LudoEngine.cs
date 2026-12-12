@@ -43,6 +43,7 @@ namespace LudoVibe
         public bool CapturedOpponent;
         public bool BonusTurn;
         public Vector2 BoardNormalizedPos;
+        public List<(PlayerColor Color, int TokenIndex)> CapturedTokens;
     }
 
     /// <summary>
@@ -318,6 +319,8 @@ namespace LudoVibe
                                 op.Tokens[j] = -1;
                                 res.CapturedOpponent = true;
                                 res.BonusTurn = true;
+                                res.CapturedTokens ??= new List<(PlayerColor, int)>();
+                                res.CapturedTokens.Add((op.Color, j));
                             }
                         }
                     }

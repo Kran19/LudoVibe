@@ -33,7 +33,10 @@ namespace LudoVibe
             public PlayerColor Color;
             public int TokenIndex;
             public bool Selectable;
+            public bool IsAnimating;
             public Vector2 BasePos;
+            public float TargetScale = 1f;
+            public Vector2 TargetSize = new Vector2(74f, 74f);
         }
 
         private LudoVibeApp _app;
@@ -357,7 +360,7 @@ namespace LudoVibe
             }
 
             RebuildTokenWidgets();
-            RefreshVisuals();
+            RefreshVisuals(instant: true);
             ScheduleBotIfNeeded();
         }
 
@@ -372,6 +375,14 @@ namespace LudoVibe
             _turnRoutine = null;
             _diceTumbling = false;
             _dicePulsing = false;
+            foreach (var tw in _tokenWidgets) tw.IsAnimating = false;
+            if (_diceFaceImg != null)
+            {
+                _diceFaceImg.rectTransform.anchoredPosition = Vector2.zero;
+                _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
+                _diceFaceImg.rectTransform.localScale = Vector3.one;
+            }
+            if (_diceRect != null) _diceRect.localScale = Vector3.one;
             _engine.Stop();
         }
 
@@ -422,9 +433,12 @@ namespace LudoVibe
             }
         }
 
-        public void RefreshVisuals()
+        public void RefreshVisuals() => RefreshVisuals(false);
+
+        public void RefreshVisuals(bool instant)
         {
-            if (_topBar != null && _topBar.CoinText != null && _app != null)
+            if (_app == null || _app.State == null) return;
+            if (_topBar != null && _topBar.CoinText != null)
                 _topBar.CoinText.text = _app.State.Data.Coins.ToString("N0");
 
             if (!_engine.IsActive) return;
@@ -437,7 +451,8 @@ namespace LudoVibe
             {
                 bool activeTurn = cur != null && kv.Key == cur.Color;
                 kv.Value.TurnRing.gameObject.SetActive(activeTurn);
-                kv.Value.Avatar.rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
+                if (instant)
+                    kv.Value.Avatar.rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
             }
 
             if (!_diceTumbling)
@@ -495,11 +510,19 @@ namespace LudoVibe
                     float normX = (rc.y + ox) / 15f;
                     float normY = 1f - (rc.x + oy) / 15f;
                     Vector2 pos = new Vector2(normX * boardSize - halfBoard, normY * boardSize - halfBoard);
+                    Vector2 sz = prog == -1 ? new Vector2(84f, 84f) : new Vector2(74f, 74f);
 
                     tw.BasePos = pos;
-                    tw.Root.anchoredPosition = pos;
-                    tw.Root.sizeDelta = prog == -1 ? new Vector2(84f, 84f) : new Vector2(74f, 74f);
-                    tw.Root.localScale = Vector3.one * scale;
+                    tw.TargetScale = scale;
+                    tw.TargetSize = sz;
+
+                    if (instant && !tw.IsAnimating)
+                    {
+                        tw.Root.anchoredPosition = pos;
+                        tw.Root.sizeDelta = sz;
+                        tw.Root.localScale = Vector3.one * scale;
+                    }
+
                     tw.SpriteImg.sprite = LudoArtFactory.GetTokenSprite(tokenSkin, tw.Color);
                     tw.SpriteImg.color = Color.white;
 
@@ -549,28 +572,18 @@ namespace LudoVibe
             SfxManager.Instance?.Play(SfxId.Dice);
 
             string diceSkin = _app.State.Data.EquippedDice;
-            for (int i = 0; i < 6; i++)
-            {
-                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, Random.Range(1, 7));
-                _diceFaceImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, i * 60f);
-                _diceFaceImg.rectTransform.localScale = Vector3.one * (i % 2 == 0 ? 1.12f : 0.92f);
-                yield return new WaitForSeconds(0.06f);
-            }
-
-            _diceFaceImg.rectTransform.localRotation = Quaternion.identity;
-            _diceFaceImg.rectTransform.localScale = Vector3.one;
-            _diceTumbling = false;
-
             int rolled = _engine.RollDice(forcedValue);
-            _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, rolled);
-            StartCoroutine(Ease.ScalePop(_diceRect, Vector3.one, 1.18f, 0.16f, false));
+
+            // Silky 60fps physical dice shuffle with continuous decelerating 3D tumble & landing bounce
+            yield return Ease.AnimateDiceShuffle(_diceRect, _diceFaceImg, diceSkin, rolled);
+            _diceTumbling = false;
 
             var cur = _engine.CurrentPlayer;
             if (_engine.CheckThreeSixesAndReset())
             {
                 _app.ShowToast($"{cur.Name} rolled three 6s — Turn skipped!");
                 RefreshVisuals();
-                yield return new WaitForSeconds(0.8f);
+                yield return new WaitForSeconds(0.75f);
                 AdvanceToNextTurn();
                 yield break;
             }
@@ -579,7 +592,7 @@ namespace LudoVibe
             if (eligible.Count == 0)
             {
                 RefreshVisuals();
-                yield return new WaitForSeconds(0.65f);
+                yield return new WaitForSeconds(0.55f);
                 AdvanceToNextTurn();
                 yield break;
             }
@@ -589,13 +602,13 @@ namespace LudoVibe
 
             if (cur.IsBot)
             {
-                yield return new WaitForSeconds(0.42f);
+                yield return new WaitForSeconds(0.32f);
                 int pick = _engine.ChooseBotToken(cur, eligible, rolled);
                 yield return MoveTokenRoutine(cur, pick);
             }
             else if (eligible.Count == 1)
             {
-                yield return new WaitForSeconds(0.32f);
+                yield return new WaitForSeconds(0.24f);
                 if (_engine.Phase == LudoPhase.PickToken && _engine.CurrentPlayer == cur)
                     yield return MoveTokenRoutine(cur, eligible[0]);
             }
@@ -619,53 +632,109 @@ namespace LudoVibe
             int steps = startProg == -1 ? 1 : _engine.DiceValue;
 
             TokenWidget tw = _tokenWidgets.Find(w => w.Color == player.Color && w.TokenIndex == tokenIndex);
+            if (tw != null)
+            {
+                tw.IsAnimating = true;
+                tw.Selectable = false;
+                tw.Halo.gameObject.SetActive(false);
+                tw.Root.SetAsLastSibling();
+            }
 
             for (int s = 0; s < steps; s++)
             {
-                if (!_engine.IsActive) yield break;
+                if (!_engine.IsActive)
+                {
+                    if (tw != null) tw.IsAnimating = false;
+                    yield break;
+                }
+
+                Vector2 fromPos = tw != null ? tw.Root.anchoredPosition : Vector2.zero;
+                Vector3 fromScale = tw != null ? tw.Root.localScale : Vector3.one;
+                float fromSizeW = tw != null ? tw.Root.sizeDelta.x : 74f;
+
                 _engine.StepTokenOnce(player, tokenIndex);
-                SfxManager.Instance?.Play(SfxId.Step);
-                RefreshVisuals();
+                RefreshVisuals(false);
+                SfxManager.Instance?.Play(SfxId.Step, 0.08f);
 
                 if (tw != null)
                 {
-                    Vector2 target = tw.BasePos;
-                    yield return Ease.Tween(0.13f, u =>
-                    {
-                        if (tw.Root != null)
-                        {
-                            float arc = Mathf.Sin(u * Mathf.PI) * 26f;
-                            tw.Root.anchoredPosition = target + new Vector2(0f, arc);
-                        }
-                    }, Ease.Linear, false);
+                    tw.Root.SetAsLastSibling();
+                    // Normalize sizeDelta smoothly via scale compensation so Yard (84px) -> Track (74px) never pops
+                    float toSizeW = tw.TargetSize.x;
+                    tw.Root.sizeDelta = tw.TargetSize;
+                    Vector3 compensatedFromScale = fromScale * (fromSizeW / Mathf.Max(1f, toSizeW));
+
+                    bool isYardExit = startProg == -1 && s == 0;
+                    float hopDur = isYardExit ? 0.29f : 0.165f;
+                    float hopH = isYardExit ? 68f : 38f;
+                    float tiltDeg = isYardExit ? 13f : 9f;
+
+                    yield return Ease.AnimateTokenHop(
+                        tw.Root,
+                        fromPos,
+                        tw.BasePos,
+                        compensatedFromScale,
+                        Vector3.one * tw.TargetScale,
+                        hopDur,
+                        hopH,
+                        tiltDeg);
                 }
                 else
                 {
-                    yield return new WaitForSeconds(0.13f);
+                    yield return new WaitForSeconds(0.165f);
                 }
             }
 
+            if (tw != null) tw.IsAnimating = false;
+
+            // Snapshot token positions before capture so captured enemy pieces smoothly arc back to their Home Yard
+            var preCapturePos = new Dictionary<(PlayerColor, int), Vector2>(_tokenWidgets.Count);
+            foreach (var w in _tokenWidgets)
+                preCapturePos[(w.Color, w.TokenIndex)] = w.Root.anchoredPosition;
+
             var res = _engine.ResolveLanding(player, tokenIndex);
-            RefreshVisuals();
+
+            if (res.CapturedOpponent && res.CapturedTokens != null && res.CapturedTokens.Count > 0)
+            {
+                var capturedWidgets = new List<(TokenWidget w, Vector2 from)>();
+                foreach (var cap in res.CapturedTokens)
+                {
+                    var cw = _tokenWidgets.Find(w => w.Color == cap.Color && w.TokenIndex == cap.TokenIndex);
+                    if (cw != null)
+                    {
+                        cw.IsAnimating = true;
+                        capturedWidgets.Add((cw, preCapturePos[(cap.Color, cap.TokenIndex)]));
+                    }
+                }
+
+                RefreshVisuals(false);
+                SfxManager.Instance?.Play(SfxId.Capture);
+                _particles.EmitNormalized(res.BoardNormalizedPos, Palette.PlayerMain(player.Color), 36);
+                ShowEmojiBubble(player.Color, 2); // Cool sunglasses emoji
+                _app.ShowToast($"{player.Name} captured an opponent! Bonus Roll!");
+
+                if (capturedWidgets.Count > 0)
+                {
+                    yield return AnimateCapturedFlyBackRoutine(capturedWidgets);
+                }
+                RefreshVisuals(false);
+            }
+            else
+            {
+                RefreshVisuals(false);
+            }
 
             if (res.FinishedToken)
             {
                 SfxManager.Instance?.Play(SfxId.Safe);
                 _particles.EmitNormalized(res.BoardNormalizedPos, Palette.GoldBright, 36);
                 _app.FlashAccent(Palette.GoldBright);
+                if (tw != null) StartCoroutine(Ease.ScalePop(tw.Root, Vector3.one * tw.TargetScale, 1.32f, 0.24f, false));
             }
             else if (res.LandedSafe)
             {
                 SfxManager.Instance?.Play(SfxId.Safe);
-            }
-
-            if (res.CapturedOpponent)
-            {
-                SfxManager.Instance?.Play(SfxId.Capture);
-                _particles.EmitNormalized(res.BoardNormalizedPos, Palette.PlayerMain(player.Color), 36);
-                ShowEmojiBubble(player.Color, 2); // 😎
-                _app.ShowToast($"{player.Name} captured an opponent! Bonus Roll!");
-                RefreshVisuals();
+                if (tw != null) StartCoroutine(Ease.ScalePop(tw.Root, Vector3.one * tw.TargetScale, 1.18f, 0.18f, false));
             }
 
             if (res.WonMatch)
@@ -680,13 +749,54 @@ namespace LudoVibe
             if (res.BonusTurn)
             {
                 _engine.Phase = LudoPhase.Roll;
-                RefreshVisuals();
+                RefreshVisuals(false);
                 ScheduleBotIfNeeded();
             }
             else
             {
-                yield return new WaitForSeconds(0.32f);
+                yield return new WaitForSeconds(0.28f);
                 AdvanceToNextTurn();
+            }
+        }
+
+        private IEnumerator AnimateCapturedFlyBackRoutine(List<(TokenWidget w, Vector2 from)> captured)
+        {
+            const float dur = 0.46f;
+            foreach (var item in captured)
+            {
+                item.w.Root.SetAsLastSibling();
+                item.w.Root.sizeDelta = item.w.TargetSize;
+            }
+
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                float moveT = Ease.InOutSine(u);
+                float arc = Mathf.Sin(u * Mathf.PI) * 118f;
+                float spin = u * 540f;
+                float sc = 1f + Mathf.Sin(u * Mathf.PI) * 0.28f;
+
+                foreach (var item in captured)
+                {
+                    if (item.w.Root == null) continue;
+                    item.w.Root.anchoredPosition = Vector2.Lerp(item.from, item.w.BasePos, moveT) + new Vector2(0f, arc);
+                    item.w.Root.localRotation = Quaternion.Euler(0f, 0f, spin);
+                    item.w.Root.localScale = Vector3.one * (item.w.TargetScale * sc);
+                }
+                yield return null;
+            }
+
+            foreach (var item in captured)
+            {
+                if (item.w.Root != null)
+                {
+                    item.w.Root.anchoredPosition = item.w.BasePos;
+                    item.w.Root.localRotation = Quaternion.identity;
+                    item.w.Root.localScale = Vector3.one * item.w.TargetScale;
+                }
+                item.w.IsAnimating = false;
             }
         }
 
@@ -764,29 +874,48 @@ namespace LudoVibe
         private void Update()
         {
             float t = Time.unscaledTime;
+            float dt = Time.unscaledDeltaTime;
+            float seatDamp = Ease.Damp(12f, dt);
+            float tokDamp = Ease.Damp(16f, dt);
+            var cur = _engine.IsActive ? _engine.CurrentPlayer : null;
+
             foreach (var kv in _seats)
             {
                 if (kv.Value.TurnRing.gameObject.activeSelf)
-                    kv.Value.TurnRing.Rotate(0f, 0f, -85f * Time.unscaledDeltaTime);
+                    kv.Value.TurnRing.Rotate(0f, 0f, -85f * dt);
+
+                bool activeTurn = cur != null && kv.Key == cur.Color;
+                Vector3 targetAvScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
+                if (kv.Value.Avatar != null)
+                    kv.Value.Avatar.rectTransform.localScale = Vector3.Lerp(kv.Value.Avatar.rectTransform.localScale, targetAvScale, seatDamp);
             }
 
             if (_dicePulsing && _diceRect != null)
             {
                 float s = 1f + Mathf.Sin(t * 5.2f) * 0.065f;
-                _diceRect.localScale = Vector3.one * s;
+                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one * s, Ease.Damp(18f, dt));
             }
             else if (!_diceTumbling && _diceRect != null)
             {
-                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one, Time.unscaledDeltaTime * 10f);
+                _diceRect.localScale = Vector3.Lerp(_diceRect.localScale, Vector3.one, Ease.Damp(12f, dt));
             }
 
             for (int i = 0; i < _tokenWidgets.Count; i++)
             {
                 var tw = _tokenWidgets[i];
-                if (!tw.Selectable || tw.Root == null) continue;
-                float bounce = Mathf.Abs(Mathf.Sin(t * 6.5f)) * 14f;
-                tw.Root.anchoredPosition = tw.BasePos + new Vector2(0f, bounce);
-                tw.Halo.rectTransform.localScale = Vector3.one * (1f + Mathf.Sin(t * 7f) * 0.14f);
+                if (tw.Root == null || tw.IsAnimating) continue;
+
+                Vector2 goalPos = tw.BasePos;
+                if (tw.Selectable)
+                {
+                    float bounce = Mathf.Abs(Mathf.Sin(t * 6.5f)) * 14f;
+                    goalPos += new Vector2(0f, bounce);
+                    tw.Halo.rectTransform.localScale = Vector3.one * (1f + Mathf.Sin(t * 7f) * 0.14f);
+                }
+
+                tw.Root.anchoredPosition = Vector2.Lerp(tw.Root.anchoredPosition, goalPos, tokDamp);
+                tw.Root.localScale = Vector3.Lerp(tw.Root.localScale, Vector3.one * tw.TargetScale, tokDamp);
+                tw.Root.sizeDelta = Vector2.Lerp(tw.Root.sizeDelta, tw.TargetSize, tokDamp);
             }
         }
     }

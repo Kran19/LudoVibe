@@ -63,7 +63,7 @@ namespace LudoVibe
         {
             if ((transform.localScale - _targetScale).sqrMagnitude > 0.00001f)
             {
-                transform.localScale = Vector3.Lerp(transform.localScale, _targetScale, Mathf.Clamp01(Time.unscaledDeltaTime * 22f));
+                transform.localScale = Vector3.Lerp(transform.localScale, _targetScale, Ease.Damp(22f, Time.unscaledDeltaTime));
             }
         }
     }
