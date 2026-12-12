@@ -22,6 +22,8 @@ namespace LudoVibe
         private Coroutine _flashCo;
         private Coroutine _toastCo;
 
+        public bool IsTransitioning => _fadeCo != null;
+
         public void Build(RectTransform parent)
         {
             // Screen fade veil (Deep Navy from palette, never pure black)
@@ -47,14 +49,15 @@ namespace LudoVibe
             toastPanel.gameObject.SetActive(false);
         }
 
-        public void CrossFade(Action onMidpoint, float halfDuration = 0.14f)
+        public void CrossFade(Action onMidpoint, float halfDuration = 0.14f, bool blockInput = true)
         {
             if (_fadeCo != null) StopCoroutine(_fadeCo);
-            _fadeCo = StartCoroutine(CrossFadeRoutine(onMidpoint, halfDuration));
+            _fadeCo = StartCoroutine(CrossFadeRoutine(onMidpoint, halfDuration, blockInput));
         }
 
-        private IEnumerator CrossFadeRoutine(Action onMidpoint, float halfDuration)
+        private IEnumerator CrossFadeRoutine(Action onMidpoint, float halfDuration, bool blockInput)
         {
+            _fadeImage.raycastTarget = blockInput;
             _fadeImage.gameObject.SetActive(true);
             Color baseCol = Palette.StageDark;
             yield return Ease.Tween(halfDuration, v =>
@@ -71,6 +74,7 @@ namespace LudoVibe
                 _fadeImage.color = baseCol;
             }, Ease.OutCubic, true);
 
+            _fadeImage.raycastTarget = false;
             _fadeImage.gameObject.SetActive(false);
             _fadeCo = null;
         }

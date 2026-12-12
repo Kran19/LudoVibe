@@ -107,9 +107,42 @@ namespace LudoVibe
         public int Count;
     }
 
+    public enum MatchTransactionStatus
+    {
+        PendingEntry = 0,
+        Active = 1,
+        SettledWin = 2,
+        SettledLoss = 3,
+        Refunded = 4,
+        Abandoned = 5
+    }
+
+    [Serializable]
+    public sealed class MatchTransactionRecord
+    {
+        public string MatchId;
+        public string EntryTransactionId;
+        public string RewardTransactionId;
+        public string DoubleRewardTransactionId;
+        public GameMode Mode;
+        public int PlayerCount;
+        public int EntryFee;
+        public int PotPrize;
+        public MatchTransactionStatus Status;
+        public long CreatedUtcTicks;
+        public long SettledUtcTicks;
+        public int AwardedCoins;
+    }
+
     [Serializable]
     public sealed class PlayerSaveData
     {
+        // Schema & optimistic conflict metadata (backward-compatible additions)
+        public int SaveSchemaVersion = 2;
+        public int SaveRevision = 0;
+        public long LastUpdatedUtcTicks = 0;
+
+        // Existing serialized fields (NEVER rename!)
         public string PlayerName = "SUPER PLAYER";
         public int AvatarIndex = 0;
         public int Coins = 5000;
@@ -130,6 +163,15 @@ namespace LudoVibe
         public int ArenaThemeIndex = 0;
         public int Wins = 0;
         public int Matches = 0;
+
+        // Real UTC timers & idempotency ledger
+        public long NoAdsExpiryUtcTicks = 0;
+        public long LastDailySpinUtcTicks = 0;
+        public long LastDailyRewardUtcTicks = 0;
+        public long LastFreeShopCoinsUtcTicks = 0;
+        public int BotDifficultyIndex = (int)BotDifficulty.Hard;
+        public List<string> CompletedTransactionIds = new List<string>();
+        public List<MatchTransactionRecord> MatchTransactions = new List<MatchTransactionRecord>();
     }
 
     public sealed class MatchSetupConfig
@@ -148,6 +190,7 @@ namespace LudoVibe
         public string Name;
         public PlayerColor Color;
         public bool IsHuman;
+        public bool IsLocalOwner;
         public int Reward;
         public float ProgressPercent;
     }

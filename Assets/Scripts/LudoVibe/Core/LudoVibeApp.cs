@@ -32,9 +32,17 @@ namespace LudoVibe
         [SerializeField] private ScreenTransitionOverlay transitions;
 
         public GameStateManager State { get; private set; }
+        public MatchTransactionManager Transactions { get; private set; }
+        public MatchRecoveryManager Recovery { get; private set; }
+        public MatchEventDispatcher Events { get; private set; }
+        public GameplayAnalytics Analytics { get; private set; }
+        public IAdService Ads { get; set; }
+        public IIapService Iap { get; set; }
+
         public GameRunState RunState { get; private set; } = GameRunState.Title;
         public ScreenId ActiveScreen { get; private set; } = ScreenId.Lobby;
         public GameMode ActiveMatchMode { get; private set; } = GameMode.VsComputer;
+        public string ActiveMatchId { get; private set; } = string.Empty;
 
         public LobbyScreenView LobbyView => lobbyView;
         public InventoryScreenView InventoryView => inventoryView;
@@ -66,7 +74,6 @@ namespace LudoVibe
         private float _timerLong  = 43194f;  // 11h 59m 54s
         private float _timerDiwali = 88210f; // 24h 30m 10s
         private float _timerUiAccum;
-        private bool _spinClaimed;
 
         public event Action<GameRunState> OnRunStateChanged;
 
@@ -74,6 +81,18 @@ namespace LudoVibe
         {
             Instance = this;
             State = new GameStateManager();
+            Transactions = new MatchTransactionManager(State);
+            Recovery = new MatchRecoveryManager();
+            Events = new MatchEventDispatcher();
+            Analytics = new GameplayAnalytics();
+            Ads = new SandboxAdService();
+            Iap = new SandboxIapService();
+
+            // Refund any PendingEntry transaction if a prior run crashed during fade-in before gameplay started
+            int refunded = Transactions.RecoverInterruptedPendingEntries();
+            if (refunded > 0)
+                Debug.Log($"[LudoVibe] Recovered and refunded {refunded} interrupted pending match entry.");
+
             var sfx = EnsureAudioManager();
             sfx?.ApplySettings(State.Data.SoundOn, State.Data.MusicVolume, State.Data.SfxVolume);
 
@@ -103,9 +122,28 @@ namespace LudoVibe
             }
         }
 
+        private void OnApplicationPause(bool pauseStatus)
+        {
+            if (pauseStatus)
+            {
+                PersistActiveMatchSnapshot();
+                State?.Save();
+            }
+        }
+
         private void OnApplicationQuit()
         {
+            PersistActiveMatchSnapshot();
             State?.Save();
+        }
+
+        public void PersistActiveMatchSnapshot()
+        {
+            if (Recovery == null) return;
+            if (ActiveScreen == ScreenId.Ludo && ludoView != null && ludoView.Engine.IsActive)
+                Recovery.SaveLudoSnapshot(ludoView.Engine);
+            else if (ActiveScreen == ScreenId.SnakeLadder && snakeView != null && snakeView.Engine.IsActive)
+                Recovery.SaveSnakeSnapshot(snakeView.Engine);
         }
 
         private SfxManager EnsureAudioManager()
@@ -229,6 +267,7 @@ namespace LudoVibe
 
         public void GoScreen(ScreenId screenId)
         {
+            if (Transitions != null && Transitions.IsTransitioning) return;
             if (Modals.ActiveModal != ModalId.None) Modals.Close(true);
             Transitions.CrossFade(() =>
             {
@@ -293,30 +332,51 @@ namespace LudoVibe
 
         public void StartConfiguredMatch(MatchSetupConfig cfg)
         {
+            if (Transitions != null && Transitions.IsTransitioning) return;
+
             int fee = cfg.EntryFee;
-            if (!State.SpendCoins(fee))
+            if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err))
             {
-                ShowToast("Not enough coins! Tap GET +500 or lower Entry Fee.");
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast(err ?? "Not enough coins! Tap GET +500 or lower Entry Fee.");
                 return;
             }
 
             ActiveMatchMode = cfg.Mode;
+            ActiveMatchId = tx.MatchId;
             Modals.Close(true);
+
+            var capturedCfg = new MatchSetupConfig
+            {
+                Mode = cfg.Mode,
+                PlayerCount = cfg.PlayerCount,
+                HumanColor = cfg.HumanColor,
+                FeeIndex = cfg.FeeIndex,
+                SkinOffset = cfg.SkinOffset
+            };
 
             Transitions.CrossFade(() =>
             {
-                if (cfg.Mode == GameMode.SnakeLadder)
+                Transactions.MarkMatchActive(tx.MatchId);
+                if (capturedCfg.Mode == GameMode.SnakeLadder)
                 {
                     ShowScreenImmediate(ScreenId.SnakeLadder);
-                    SnakeView.StartMatch(cfg.PlayerCount, true, fee);
+                    SnakeView.StartMatch(capturedCfg.PlayerCount, true, fee, capturedCfg.HumanColor, tx.MatchId);
                 }
                 else
                 {
                     ShowScreenImmediate(ScreenId.Ludo);
-                    LudoView.StartMatch(cfg);
+                    LudoView.StartMatch(capturedCfg, tx.MatchId);
                 }
+                PersistActiveMatchSnapshot();
+                Analytics.Track("match_started", tx.MatchId, new Dictionary<string, object>
+                {
+                    ["mode"] = capturedCfg.Mode.ToString(),
+                    ["players"] = capturedCfg.PlayerCount,
+                    ["entry_fee"] = fee
+                });
                 RefreshAllViews();
-            });
+            }, blockInput: true);
         }
 
         public void QuickStartLudo(int players = 4, GameMode mode = GameMode.VsComputer)
@@ -328,61 +388,146 @@ namespace LudoVibe
                 HumanColor = PlayerColor.Red,
                 FeeIndex = 0
             };
+            if (!Transactions.BeginMatchEntry(mode, players, 0, out var tx, out _)) return;
+            Transactions.MarkMatchActive(tx.MatchId);
             ActiveMatchMode = mode;
+            ActiveMatchId = tx.MatchId;
             Modals.Close(true);
             ShowScreenImmediate(ScreenId.Ludo);
-            LudoView.StartMatch(cfg);
+            LudoView.StartMatch(cfg, tx.MatchId);
+            PersistActiveMatchSnapshot();
             RefreshAllViews();
         }
 
         public void QuickStartSnake(int players = 2)
         {
+            if (!Transactions.BeginMatchEntry(GameMode.SnakeLadder, players, 0, out var tx, out _)) return;
+            Transactions.MarkMatchActive(tx.MatchId);
             ActiveMatchMode = GameMode.SnakeLadder;
+            ActiveMatchId = tx.MatchId;
             Modals.Close(true);
             ShowScreenImmediate(ScreenId.SnakeLadder);
-            SnakeView.StartMatch(players, true, 100);
+            SnakeView.StartMatch(players, true, 0, PlayerColor.Red, tx.MatchId);
+            PersistActiveMatchSnapshot();
             RefreshAllViews();
         }
 
+        /// <summary>
+        /// Rematch / Restart safely charges EntryFee through MatchTransactionManager before starting a fresh
+        /// MatchId — eliminating the free-coin rematch exploit while keeping UI buttons identical.
+        /// </summary>
         public void RestartActiveMatch()
         {
-            SetRunState(GameRunState.Playing);
+            if (Transitions != null && Transitions.IsTransitioning) return;
+
+            // Mark any still-running match abandoned before opening a fresh paid match
+            if (!string.IsNullOrEmpty(ActiveMatchId))
+            {
+                Transactions.MarkMatchAbandoned(ActiveMatchId);
+                Recovery.Clear();
+            }
+
             if (ActiveMatchMode == GameMode.SnakeLadder)
             {
+                int players = SnakeView.Engine.LastPlayerCount;
+                int fee = SnakeView.Engine.LastEntryFee;
+                bool vsAi = SnakeView.Engine.LastVsAi;
+                var hCol = SnakeView.Engine.LastHumanColor;
+
+                if (!Transactions.BeginMatchEntry(GameMode.SnakeLadder, players, fee, out var tx, out string err))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(err ?? "Not enough coins for rematch!");
+                    LeaveActiveMatchToLobby();
+                    return;
+                }
+
+                Transactions.MarkMatchActive(tx.MatchId);
+                ActiveMatchId = tx.MatchId;
+                SetRunState(GameRunState.Playing);
                 ShowScreenImmediate(ScreenId.SnakeLadder);
-                SnakeView.RestartMatch();
+                SnakeView.StartMatch(players, vsAi, fee, hCol, tx.MatchId);
             }
             else
             {
+                var cfg = LudoView.Engine.LastConfig ?? _setupConfig;
+                int fee = cfg.EntryFee;
+                if (!Transactions.BeginMatchEntry(cfg.Mode, cfg.PlayerCount, fee, out var tx, out string err))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast(err ?? "Not enough coins for rematch!");
+                    LeaveActiveMatchToLobby();
+                    return;
+                }
+
+                Transactions.MarkMatchActive(tx.MatchId);
+                ActiveMatchId = tx.MatchId;
+                SetRunState(GameRunState.Playing);
                 ShowScreenImmediate(ScreenId.Ludo);
-                LudoView.RestartMatch();
+                LudoView.StartMatch(cfg, tx.MatchId);
             }
+
+            PersistActiveMatchSnapshot();
             RefreshAllViews();
         }
 
         public void LeaveActiveMatchToLobby()
         {
+            if (!string.IsNullOrEmpty(ActiveMatchId))
+            {
+                Transactions.MarkMatchAbandoned(ActiveMatchId);
+                Analytics.Track("match_abandoned", ActiveMatchId);
+                ActiveMatchId = string.Empty;
+            }
+            Recovery.Clear();
             LudoView.StopMatch();
             SnakeView.StopMatch();
             SetRunState(GameRunState.Title);
             GoScreen(ScreenId.Lobby);
         }
 
-        public void OnMatchFinished(GameMode mode, List<MatchRankingEntry> rankings, int humanPrize)
+        public void OnMatchFinished(string matchId, GameMode mode, List<MatchRankingEntry> rankings)
         {
+            string resolvedId = !string.IsNullOrEmpty(matchId) ? matchId : ActiveMatchId;
             SetRunState(GameRunState.Ended);
-            bool humanWon = rankings.Count > 0 && rankings[0].IsHuman;
-            State.RecordMatchResult(humanWon);
-            if (humanPrize > 0) State.AddCoins(humanPrize);
+            Recovery.Clear();
+
+            bool localOwnerWon = rankings != null && rankings.Count > 0 && rankings[0].IsLocalOwner;
+            int awardedPrize = 0;
+
+            if (!string.IsNullOrEmpty(resolvedId))
+            {
+                // Idempotent settlement: returns false if OnMatchFinished is accidentally invoked twice!
+                if (!Transactions.SettleMatch(resolvedId, localOwnerWon, out awardedPrize))
+                {
+                    Debug.LogWarning($"[LudoVibe] Duplicate or unknown match settlement ignored for MatchId={resolvedId}");
+                    return;
+                }
+            }
+
+            if (ActiveMatchId == resolvedId) ActiveMatchId = string.Empty;
+
             SfxManager.Instance?.Play(SfxId.Win);
             Transitions.FlashAccent(Palette.GoldBright, 0.5f, 0.25f);
-            Modals.OpenVictory(mode, rankings, humanPrize);
+            Analytics.Track("match_completed", resolvedId, new Dictionary<string, object>
+            {
+                ["mode"] = mode.ToString(),
+                ["local_owner_won"] = localOwnerWon,
+                ["awarded_coins"] = awardedPrize
+            });
+            Modals.OpenVictory(mode, rankings, awardedPrize, resolvedId);
             RefreshAllViews();
         }
 
-        public void GrantCoins(int amount, string toastMsg)
+        // Backward-compatible overload (ignores client-supplied humanPrize and delegates to idempotent settlement)
+        public void OnMatchFinished(GameMode mode, List<MatchRankingEntry> rankings, int _ignoredClientPrize)
         {
-            State.AddCoins(amount);
+            OnMatchFinished(ActiveMatchId, mode, rankings);
+        }
+
+        public void GrantCoins(int amount, string toastMsg, string idempotencyTxId = null)
+        {
+            State.AddCoins(amount, idempotencyTxId);
             SfxManager.Instance?.Play(SfxId.Coin);
             if (!string.IsNullOrEmpty(toastMsg)) ShowToast(toastMsg);
             RefreshAllViews();
@@ -390,41 +535,87 @@ namespace LudoVibe
 
         public void BuyPack(string packName, int coins, int noAdsDays, string congratsLabel)
         {
-            if (coins > 0) State.AddCoins(coins);
-            if (noAdsDays > 0)
+            if (Iap == null || !Iap.IsStoreAvailable)
             {
-                State.Data.NoAdsDays += noAdsDays;
-                State.Save();
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast("Store unavailable right now. Please try again.");
+                return;
             }
-            RefreshAllViews();
-            Modals.OpenCongrats("YOU PURCHASED", congratsLabel, coins <= 0 && noAdsDays > 0);
+
+            Iap.PurchaseProduct(packName, (ok, txId) =>
+            {
+                if (!ok)
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    ShowToast("Purchase cancelled or failed.");
+                    return;
+                }
+                if (coins > 0) State.AddCoins(coins, $"{txId}_coins");
+                if (noAdsDays > 0) State.GrantNoAdsHours(noAdsDays * 24.0, $"{txId}_noads");
+                Analytics.Track("iap_completed", txId, new Dictionary<string, object>
+                {
+                    ["pack"] = packName,
+                    ["coins"] = coins,
+                    ["no_ads_days"] = noAdsDays
+                });
+                RefreshAllViews();
+                Modals.OpenCongrats("YOU PURCHASED", congratsLabel, coins <= 0 && noAdsDays > 0);
+            });
         }
 
         public void ClaimFreeShopCoins(int amount)
         {
-            State.AddCoins(amount);
-            RefreshAllViews();
-            Modals.OpenCongrats("FREE REWARD", $"+{amount:N0} COINS", false);
+            if (!State.CanClaimFreeShopCoins(out TimeSpan rem))
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast($"Next Free Coins ready in {(int)rem.TotalMinutes}m {rem.Seconds:00}s!");
+                return;
+            }
+            if (Ads == null || !Ads.IsRewardedReady("shop_free_coins"))
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast("Rewarded video not ready yet.");
+                return;
+            }
+
+            Ads.ShowRewarded("shop_free_coins", completed =>
+            {
+                if (!completed) { ShowToast("Watch full ad to claim coins!"); return; }
+                State.MarkFreeShopCoinsClaimedNow();
+                State.AddCoins(amount);
+                RefreshAllViews();
+                Modals.OpenCongrats("FREE REWARD", $"+{amount:N0} COINS", false);
+            });
         }
 
         public void WatchNoAdsProgress()
         {
-            State.Data.NoAdsAdProgress++;
-            if (State.Data.NoAdsAdProgress >= 5)
+            if (Ads == null || !Ads.IsRewardedReady("remove_ads_16h"))
             {
-                State.Data.NoAdsAdProgress = 0;
-                State.Data.NoAdsDays += 1;
-                State.Save();
-                RefreshAllViews();
-                Modals.OpenCongrats("AD FREE UNLOCKED", "16 HOURS NO ADS", true);
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                ShowToast("Rewarded video not ready yet.");
+                return;
             }
-            else
+
+            Ads.ShowRewarded("remove_ads_16h", completed =>
             {
-                State.Save();
-                SfxManager.Instance?.Play(SfxId.Coin);
-                ShowToast($"No-Ads Progress: {State.Data.NoAdsAdProgress}/5 Ads");
-                RefreshAllViews();
-            }
+                if (!completed) { ShowToast("Watch full ad for No-Ads progress!"); return; }
+                State.Data.NoAdsAdProgress++;
+                if (State.Data.NoAdsAdProgress >= 5)
+                {
+                    State.Data.NoAdsAdProgress = 0;
+                    State.GrantNoAdsHours(16.0);
+                    RefreshAllViews();
+                    Modals.OpenCongrats("AD FREE UNLOCKED", "16 HOURS NO ADS", true);
+                }
+                else
+                {
+                    State.Save();
+                    SfxManager.Instance?.Play(SfxId.Coin);
+                    ShowToast($"No-Ads Progress: {State.Data.NoAdsAdProgress}/5 Ads");
+                    RefreshAllViews();
+                }
+            });
         }
 
         public void ToggleSound()
@@ -456,14 +647,16 @@ namespace LudoVibe
             ShowToast($"Arena Theme: {theme}");
         }
 
-        public void MarkSpinClaimed() => _spinClaimed = true;
+        public void MarkSpinClaimed() => State?.MarkDailySpinClaimedNow();
         public void ShowToast(string msg) => Transitions?.ShowToast(msg);
         public void FlashAccent(Color col) => Transitions?.FlashAccent(col);
 
         public void RefreshAllViews()
         {
-            string shortStr = FormatHms(_timerShort);
-            LobbyView?.Refresh(State, shortStr, _spinClaimed);
+            TimeSpan spinRem = TimeSpan.Zero;
+            bool spinReady = State != null && State.CanSpinDailyNow(out spinRem);
+            string shortStr = spinReady ? FormatHms(_timerShort) : FormatHms((float)spinRem.TotalSeconds);
+            LobbyView?.Refresh(State, shortStr, !spinReady);
             InventoryView?.Refresh(State);
             ShopView?.Refresh(State);
             LudoView?.RefreshVisuals();
@@ -504,7 +697,9 @@ namespace LudoVibe
             if (_timerUiAccum >= 1f)
             {
                 _timerUiAccum = 0f;
-                if (LobbyView != null) LobbyView.Refresh(State, FormatHms(_timerShort), _spinClaimed);
+                bool spinReady = State.CanSpinDailyNow(out TimeSpan spinRem);
+                string shortStr = spinReady ? FormatHms(_timerShort) : FormatHms((float)spinRem.TotalSeconds);
+                if (LobbyView != null) LobbyView.Refresh(State, shortStr, !spinReady);
                 if (Modals != null) Modals.UpdateTimers(FormatLongHms(_timerLong), FormatDiwaliHms(_timerDiwali));
             }
 

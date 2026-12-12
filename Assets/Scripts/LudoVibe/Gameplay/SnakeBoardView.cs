@@ -34,8 +34,11 @@ namespace LudoVibe
         private readonly List<RectTransform> _playerTokens = new List<RectTransform>(4);
         private readonly List<UnityEngine.UI.Image> _playerTokenImgs = new List<UnityEngine.UI.Image>(4);
         private readonly string[] _quickSkinIds = { "pin", "pawn", "balloon", "heart" };
+        private readonly GameCommandValidator _validator = new GameCommandValidator();
+        private readonly TurnTimerManager _turnTimer = new TurnTimerManager();
 
         private Coroutine _turnRoutine;
+        private bool _isAnimating;
         private bool _dicePulsing;
         private bool _diceTumbling;
         private int _animatingPlayerIdx = -1;
@@ -43,6 +46,12 @@ namespace LudoVibe
         private readonly List<float> _playerTargetScales = new List<float>(4);
 
         public SnakeLadderEngine Engine => _engine;
+        public TurnTimerManager TurnTimer => _turnTimer;
+
+        public bool CanAcceptRollInput =>
+            _app != null && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None &&
+            !_isAnimating && !_diceTumbling && _engine.IsActive && !_engine.IsBusy &&
+            _engine.CurrentPlayer != null && !_engine.CurrentPlayer.IsBot;
 
         public void Build(RectTransform parent)
         {
@@ -151,6 +160,16 @@ namespace LudoVibe
                 _diceBtn.onClick.AddListener(OnDiceClicked);
             }
 
+            // Disable UiButtonJuice on DiceButton at runtime so it never fights dice pulse/shuffle scale
+            if (_diceWrapImg != null)
+            {
+                var juice = _diceWrapImg.GetComponent<UiButtonJuice>();
+                if (juice != null) juice.enabled = false;
+            }
+
+            _turnTimer.OnTurnExpired -= OnHumanTurnTimedOut;
+            _turnTimer.OnTurnExpired += OnHumanTurnTimedOut;
+
             if (_quickSkinButtons != null)
             {
                 for (int i = 0; i < _quickSkinButtons.Length && i < _quickSkinIds.Length; i++)
@@ -222,13 +241,18 @@ namespace LudoVibe
             }
         }
 
-        public void StartMatch(int playerCount, bool vsAi, int entryFee)
+        public void StartMatch(int playerCount, bool vsAi, int entryFee, PlayerColor humanColor = PlayerColor.Red, string matchId = null, SnakeLadderRuleSet ruleSet = null)
         {
             StopAllCoroutines();
             _turnRoutine = null;
+            _isAnimating = false;
             _diceTumbling = false;
+            _dicePulsing = false;
+            _animatingPlayerIdx = -1;
+            _validator.Reset();
+            _turnTimer.Stop();
 
-            _engine.StartMatch(playerCount, vsAi, entryFee, _app.State.Data.PlayerName, _app.State.Data.AvatarIndex);
+            _engine.StartMatch(playerCount, vsAi, entryFee, _app.State.Data.PlayerName, _app.State.Data.AvatarIndex, humanColor, ruleSet, matchId);
 
             for (int i = 0; i < 4; i++)
             {
@@ -239,20 +263,23 @@ namespace LudoVibe
 
             RebuildTokens();
             RefreshVisuals(instant: true);
+            BeginTurnControl();
         }
 
         public void RestartMatch()
         {
-            StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee);
+            StartMatch(_engine.LastPlayerCount, _engine.LastVsAi, _engine.LastEntryFee, _engine.LastHumanColor);
         }
 
         public void StopMatch()
         {
             StopAllCoroutines();
             _turnRoutine = null;
+            _isAnimating = false;
             _dicePulsing = false;
             _diceTumbling = false;
             _animatingPlayerIdx = -1;
+            _turnTimer.Stop();
             if (_diceFaceImg != null)
             {
                 _diceFaceImg.rectTransform.anchoredPosition = Vector2.zero;
@@ -290,8 +317,18 @@ namespace LudoVibe
 
         private void SwitchQuickSkin(string skinId)
         {
-            _app.State.UnlockAndEquipToken(skinId);
-            RefreshVisuals();
+            // Enforce ownership: never permanently unlock paid/ad-gated skins for free!
+            if (_app.State.OwnsToken(skinId))
+            {
+                _app.State.EquipToken(skinId);
+                SfxManager.Instance?.Play(SfxId.Click);
+                RefreshVisuals();
+            }
+            else
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                _app.OpenItemPreview(false, skinId);
+            }
         }
 
         private Vector2 GetTileCenterLocalPos(int tile)
@@ -380,8 +417,8 @@ namespace LudoVibe
             if (!_diceTumbling)
                 _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(_app.State.Data.EquippedDice, _engine.DiceValue);
 
-            _dicePulsing = !_engine.IsBusy && cur != null && !cur.IsBot;
-            _diceBtn.interactable = _dicePulsing;
+            _dicePulsing = !_isAnimating && !_diceTumbling && !_engine.IsBusy && cur != null && !cur.IsBot;
+            _diceBtn.interactable = CanAcceptRollInput;
             if (_diceWrapImg != null)
                 _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite(_dicePulsing ? "dice_slot_ready" : "dice_slot");
 
@@ -405,103 +442,184 @@ namespace LudoVibe
 
         private void OnDiceClicked()
         {
+            if (!CanAcceptRollInput)
+            {
+                if (_engine.IsActive && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None)
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                return;
+            }
             var cur = _engine.CurrentPlayer;
-            if (!_engine.IsActive || _engine.IsBusy || cur == null || cur.IsBot) return;
-            TriggerRoll(null);
+            var cmd = GameCommand.CreateRoll(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, cur.Color);
+            TryDispatchRoll(cmd, enforceHumanOnly: true);
         }
 
         public void TriggerHumanRoll(int? forcedValue = null)
         {
-            if (!_engine.IsActive || _engine.IsBusy) return;
-            TriggerRoll(forcedValue);
+            if (!_engine.IsActive || _app == null || _app.RunState != GameRunState.Playing || _app.Modals.ActiveModal != ModalId.None) return;
+            var cur = _engine.CurrentPlayer;
+            if (cur == null || cur.IsBot || _isAnimating || _diceTumbling || _engine.IsBusy) return;
+            var cmd = GameCommand.CreateRoll(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, cur.Color, forcedValue);
+            TryDispatchRoll(cmd, enforceHumanOnly: true);
         }
 
-        private void TriggerRoll(int? forcedValue)
+        private bool TryDispatchRoll(GameCommand cmd, bool enforceHumanOnly)
         {
+            var check = _validator.ValidateSnakeCommand(
+                _engine, cmd, _app.RunState, _app.Modals.ActiveModal, _isAnimating || _diceTumbling, enforceHumanOnly);
+            if (!check.IsValid)
+            {
+                _app.Events?.Publish(MatchEventType.InvalidAction, _engine.MatchId, cmd.ActorColor, 0, check.Reason);
+                return false;
+            }
+            _validator.MarkProcessed(cmd.CommandId);
             if (_turnRoutine != null) StopCoroutine(_turnRoutine);
-            _turnRoutine = StartCoroutine(RollAndMoveRoutine(forcedValue));
+            _turnRoutine = StartCoroutine(RollAndMoveRoutine(cmd));
+            return true;
         }
 
-        private IEnumerator RollAndMoveRoutine(int? forcedValue)
+        private IEnumerator RollAndMoveRoutine(GameCommand cmd)
         {
+            _isAnimating = true;
             _engine.IsBusy = true;
+            _turnTimer.Stop();
             _dicePulsing = false;
             _diceTumbling = true;
             _diceBtn.interactable = false;
             if (_diceWrapImg != null) _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite("dice_slot");
-            SfxManager.Instance?.Play(SfxId.Dice);
 
-            string diceSkin = _app.State.Data.EquippedDice;
-            int rolled = _engine.RollDice(forcedValue);
+            int actorIdx = _engine.TurnIndex % _engine.Players.Count;
+            var actor = _engine.Players[actorIdx];
 
-            // Silky 60fps physical dice shuffle with continuous decelerating tumble & landing settle
-            yield return Ease.AnimateDiceShuffle(_diceRect, _diceFaceImg, diceSkin, rolled);
-            _diceTumbling = false;
-
-            int pIdx = _engine.TurnIndex;
-            var p = _engine.CurrentPlayer;
-            if (p.Tile + rolled > 100)
+            // Execute roll, exact-100 check, and single ladder/snake warp atomically BEFORE animation runs
+            var turnRes = _engine.ExecuteRollAndResolve(cmd.ForcedDiceValue);
+            if (!turnRes.Valid)
             {
-                _app.ShowToast($"{p.Name} needs exact {100 - p.Tile} to finish!");
-                yield return new WaitForSeconds(0.55f);
-                FinishTurn(false);
+                _isAnimating = false;
+                _engine.IsBusy = false;
+                _diceTumbling = false;
+                RefreshVisuals(false);
                 yield break;
             }
 
-            _animatingPlayerIdx = pIdx;
-            RectTransform tokRt = _playerTokens[pIdx];
+            _app.Events?.Publish(MatchEventType.DiceRolled, _engine.MatchId, turnRes.ActorColor, turnRes.DiceValue);
+            _app.PersistActiveMatchSnapshot();
+
+            SfxManager.Instance?.Play(SfxId.Dice);
+            string diceSkin = _app.State.Data.EquippedDice;
+
+            // Silky 60fps physical dice shuffle with continuous decelerating tumble & landing settle
+            yield return Ease.AnimateDiceShuffle(_diceRect, _diceFaceImg, diceSkin, turnRes.DiceValue);
+            _diceTumbling = false;
+
+            if (turnRes.DiceValue == 6)
+                SfxManager.Instance?.Play(SfxId.Six);
+
+            if (turnRes.ThreeSixesForfeited)
+            {
+                _app.ShowToast($"{actor.Name} rolled three 6s — Turn skipped!");
+                yield return new WaitForSeconds(0.65f);
+                CompleteAnimatedTurn();
+                yield break;
+            }
+
+            if (turnRes.OvershotFinish)
+            {
+                _app.ShowToast($"{actor.Name} needs exact {_engine.RuleSet.BoardSize - turnRes.StartTile} to finish!");
+                yield return new WaitForSeconds(0.55f);
+                CompleteAnimatedTurn();
+                yield break;
+            }
+
+            _animatingPlayerIdx = turnRes.PlayerIndex;
+            RectTransform tokRt = _playerTokens[turnRes.PlayerIndex];
             tokRt.SetAsLastSibling();
 
-            for (int s = 0; s < rolled; s++)
+            // Hop smoothly across each pre-validated step tile
+            int stepCount = turnRes.StepTiles != null ? turnRes.StepTiles.Count : 0;
+            for (int s = 0; s < stepCount; s++)
             {
-                if (!_engine.IsActive)
-                {
-                    _animatingPlayerIdx = -1;
-                    yield break;
-                }
+                int stepTile = turnRes.StepTiles[s];
+                bool isFinalStep = s == stepCount - 1 && !turnRes.HitLadder && !turnRes.HitSnake;
                 Vector2 fromPos = tokRt.anchoredPosition;
                 Vector3 fromScale = tokRt.localScale;
-                p.Tile++;
-                RefreshVisuals(false);
-                Vector2 toPos = GetPlayerLocalPos(pIdx, p.Tile, out float toSc);
-                if (pIdx < _playerTargetPositions.Count) _playerTargetPositions[pIdx] = toPos;
-                if (pIdx < _playerTargetScales.Count) _playerTargetScales[pIdx] = toSc;
+                float finalSc = 1.0f;
+                Vector2 toPos = isFinalStep
+                    ? GetPlayerLocalPos(turnRes.PlayerIndex, stepTile, out finalSc)
+                    : GetTileCenterLocalPos(stepTile);
+                float toSc = isFinalStep ? finalSc : 1.0f;
 
                 SfxManager.Instance?.Play(SfxId.Step, 0.08f);
                 yield return Ease.AnimateTokenHop(tokRt, fromPos, toPos, fromScale, Vector3.one * toSc, 0.165f, 34f, 9f);
             }
 
-            if (SnakeLadderEngine.Ladders.TryGetValue(p.Tile, out int ladderDest))
+            if (turnRes.HitLadder)
             {
+                _app.Events?.Publish(MatchEventType.LadderClimbed, _engine.MatchId, turnRes.ActorColor, turnRes.WarpToTile);
                 SfxManager.Instance?.Play(SfxId.Ladder);
-                _app.ShowToast($"{p.Name} climbed Ladder {p.Tile} -> {ladderDest}!");
-                yield return ClimbLadderRoutine(pIdx, ladderDest);
-                p.Tile = ladderDest;
-                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(ladderDest), Palette.GoldBright, 20);
+                _app.ShowToast($"{actor.Name} climbed Ladder {turnRes.WarpFromTile} -> {turnRes.WarpToTile}!");
+                yield return ClimbLadderRoutine(turnRes.PlayerIndex, turnRes.WarpToTile);
+                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(turnRes.WarpToTile), Palette.GoldBright, 20);
             }
-            else if (SnakeLadderEngine.Snakes.TryGetValue(p.Tile, out int snakeDest))
+            else if (turnRes.HitSnake)
             {
+                _app.Events?.Publish(MatchEventType.SnakeSlid, _engine.MatchId, turnRes.ActorColor, turnRes.WarpToTile);
                 SfxManager.Instance?.Play(SfxId.Snake);
-                _app.ShowToast($"Oops! {p.Name} slid Snake {p.Tile} -> {snakeDest}!");
-                yield return SlideSnakeRoutine(pIdx, p.Tile, snakeDest);
-                p.Tile = snakeDest;
+                _app.ShowToast($"Oops! {actor.Name} slid Snake {turnRes.WarpFromTile} -> {turnRes.WarpToTile}!");
+                yield return SlideSnakeRoutine(turnRes.PlayerIndex, turnRes.WarpFromTile, turnRes.WarpToTile);
             }
 
             _animatingPlayerIdx = -1;
-            RefreshVisuals(false);
 
-            if (p.Tile == 100)
+            if (turnRes.WonMatch)
             {
-                _engine.Stop();
-                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(100), Palette.GoldBright, 44);
+                _isAnimating = false;
+                _engine.IsBusy = false;
+                RefreshVisuals(false);
+                _particles.EmitNormalized(SnakeLadderEngine.TileToNormalizedCenter(_engine.RuleSet.BoardSize), Palette.GoldBright, 44);
                 _app.FlashAccent(Palette.GoldBright);
                 yield return new WaitForSeconds(0.45f);
                 var ranks = _engine.BuildFinalRankings();
-                _app.OnMatchFinished(GameMode.SnakeLadder, ranks, ranks[0].IsHuman ? _engine.PotPrize : 0);
+                _app.OnMatchFinished(_engine.MatchId, GameMode.SnakeLadder, ranks);
                 yield break;
             }
 
-            FinishTurn(rolled == 6);
+            CompleteAnimatedTurn();
+        }
+
+        private void CompleteAnimatedTurn()
+        {
+            _isAnimating = false;
+            _engine.IsBusy = false;
+            RefreshVisuals(false);
+            BeginTurnControl();
+        }
+
+        private void BeginTurnControl()
+        {
+            if (!_engine.IsActive) return;
+            var cur = _engine.CurrentPlayer;
+            if (cur == null) return;
+            if (cur.IsBot)
+            {
+                _turnTimer.Stop();
+                if (_turnRoutine != null) StopCoroutine(_turnRoutine);
+                _turnRoutine = StartCoroutine(BotWaitRoll(cur));
+            }
+            else
+            {
+                _turnTimer.StartTurn();
+            }
+        }
+
+        private void OnHumanTurnTimedOut()
+        {
+            if (!_engine.IsActive || _isAnimating || _diceTumbling || _engine.IsBusy) return;
+            if (_app == null || _app.RunState != GameRunState.Playing || _app.Modals.ActiveModal != ModalId.None) return;
+            var cur = _engine.CurrentPlayer;
+            if (cur == null || cur.IsBot) return;
+            _app.ShowToast($"{cur.Name} timed out — Auto Roll!");
+            var cmd = GameCommand.CreateRoll(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, cur.Color);
+            TryDispatchRoll(cmd, enforceHumanOnly: false);
         }
 
         private IEnumerator ClimbLadderRoutine(int pIdx, int destTile)
@@ -568,36 +686,39 @@ namespace LudoVibe
             rt.localScale = Vector3.one;
         }
 
-        private void FinishTurn(bool bonus)
-        {
-            if (!_engine.IsActive) return;
-            _engine.EndTurn(bonus);
-            RefreshVisuals();
-            var cur = _engine.CurrentPlayer;
-            if (cur != null && cur.IsBot)
-            {
-                _turnRoutine = StartCoroutine(BotWaitRoll(cur));
-            }
-        }
-
         private IEnumerator BotWaitRoll(SnakePlayerState bot)
         {
             yield return new WaitForSeconds(0.62f);
-            if (_engine.IsActive && !_engine.IsBusy && _engine.CurrentPlayer == bot)
-                TriggerRoll(null);
+            if (_engine.IsActive && !_engine.IsBusy && !_isAnimating && _engine.CurrentPlayer == bot)
+            {
+                var cmd = GameCommand.CreateRoll(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, bot.Color);
+                TryDispatchRoll(cmd, enforceHumanOnly: false);
+            }
         }
 
         private void Update()
         {
-            float t = Time.unscaledTime;
-            float dt = Time.unscaledDeltaTime;
+            bool paused = _app != null && (_app.RunState == GameRunState.Paused || _app.Modals.ActiveModal != ModalId.None);
+            if (paused) return;
+
+            float t = Time.time;
+            float dt = Time.deltaTime;
             float seatDamp = Ease.Damp(12f, dt);
             float tokDamp = Ease.Damp(16f, dt);
+
+            var cur = _engine.IsActive ? _engine.CurrentPlayer : null;
+            if (_engine.IsActive && cur != null && !cur.IsBot && !_isAnimating && !_diceTumbling && !_engine.IsBusy)
+            {
+                _turnTimer.Tick(dt, paused: false);
+            }
 
             for (int i = 0; i < 4; i++)
             {
                 if (_seatRings[i] != null && _seatRings[i].gameObject.activeSelf)
-                    _seatRings[i].Rotate(0f, 0f, -85f * dt);
+                {
+                    float ringSpeed = (i == _engine.TurnIndex && _turnTimer.IsWarning) ? -170f : -85f;
+                    _seatRings[i].Rotate(0f, 0f, ringSpeed * dt);
+                }
 
                 if (_seatAvatars[i] != null)
                 {

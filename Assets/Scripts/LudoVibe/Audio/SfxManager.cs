@@ -14,7 +14,10 @@ namespace LudoVibe
         Ladder,
         Snake,
         Tick,
-        Win
+        Win,
+        Six,
+        FinishToken,
+        Invalid
     }
 
     /// <summary>
@@ -103,6 +106,24 @@ namespace LudoVibe
             _clips[SfxId.Snake]   = GenerateToneSlide(620f, 160f, 0.38f, 0.22f, Wave.Saw);
             _clips[SfxId.Tick]    = GenerateToneSlide(780f, 700f, 0.032f, 0.18f, Wave.Triangle);
             _clips[SfxId.Win]     = GenerateChordSequence(new[] { 523.25f, 659.25f, 783.99f, 1046.50f }, 0.14f, 0.28f, Wave.Triangle);
+            _clips[SfxId.Six]         = GenerateChordSequence(new[] { 659.25f, 880f, 1174.66f }, 0.065f, 0.24f, Wave.Triangle);
+            _clips[SfxId.FinishToken] = GenerateChordSequence(new[] { 587.33f, 783.99f, 1174.66f }, 0.08f, 0.26f, Wave.Sine);
+            _clips[SfxId.Invalid]     = GenerateToneSlide(220f, 140f, 0.12f, 0.22f, Wave.Saw);
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            foreach (var clip in _clips.Values)
+            {
+                if (clip != null) Destroy(clip);
+            }
+            _clips.Clear();
+            if (_ambientSource != null && _ambientSource.clip != null)
+            {
+                Destroy(_ambientSource.clip);
+                _ambientSource.clip = null;
+            }
         }
 
         private enum Wave { Sine, Triangle, Square, Saw }
