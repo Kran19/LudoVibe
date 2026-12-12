@@ -7,9 +7,9 @@ using UnityEngine.UI;
 namespace LudoVibe
 {
     /// <summary>
-    /// Owns all 13 interactive modals matching ludo.html: Match Setup, Reward Rush, Daily Rewards, Diwali Special,
+    /// Owns all 13 interactive modals matching ludo.html 1:1: Match Setup, Reward Rush, Daily Rewards, Diwali Special,
     /// Renew No Ads, Facebook Group, 50K Coin Offer, Daily Spin Wheel, Item Preview, Congratulations, Profile,
-    /// Settings/Pause, and Victory Podium.
+    /// Settings/Pause, and Victory Podium — with folded red ribbons, circular close buttons, fairy lights, and rays.
     /// </summary>
     public sealed class ModalManager : MonoBehaviour
     {
@@ -21,11 +21,11 @@ namespace LudoVibe
         private float _wheelAngle;
         private bool _victoryDoubled;
         private int _lastVictoryPrize;
-        private GameMode _lastVictoryMode;
 
-        // Live timer label references refreshed while modals are open
         private TextMeshProUGUI _rrTimerText;
         private TextMeshProUGUI _diwaliTimerText;
+        private RectTransform _congratsRaysRt;
+        private readonly List<UnityEngine.UI.Image> _fairyBulbs = new List<UnityEngine.UI.Image>();
 
         public ModalId ActiveModal => _activeModal;
 
@@ -33,12 +33,12 @@ namespace LudoVibe
         {
             _app = app;
 
-            var bg = UiKit.CreateImage("ModalBackdrop", parent, null, Palette.ModalScrim, true);
+            var bg = UiKit.CreateImage("ModalBackdrop", parent, null, Palette.Hex("#040C22", 0.90f), true);
             UiKit.StretchFill(bg.rectTransform);
             _backdropGo = bg.gameObject;
 
             _modalHost = UiKit.CreateRect("ModalHost", bg.transform);
-            UiKit.StretchFill(_modalHost, 54f, 54f, 80f, 80f);
+            UiKit.StretchFill(_modalHost, 44f, 44f, 64f, 64f);
 
             _backdropGo.SetActive(false);
         }
@@ -51,6 +51,8 @@ namespace LudoVibe
             _spinning = false;
             _rrTimerText = null;
             _diwaliTimerText = null;
+            _congratsRaysRt = null;
+            _fairyBulbs.Clear();
             ClearHost();
             _backdropGo.SetActive(false);
             _app.OnModalClosed();
@@ -62,20 +64,18 @@ namespace LudoVibe
                 Destroy(_modalHost.GetChild(i).gameObject);
         }
 
-        private RectTransform PrepareModalBox(ModalId id, float width = 940f, float height = 1120f, bool showCloseX = true)
+        private RectTransform PrepareModalBox(ModalId id, float width = 940f, float height = 1120f)
         {
             ClearHost();
+            _fairyBulbs.Clear();
+            _congratsRaysRt = null;
+            _rrTimerText = null;
+            _diwaliTimerText = null;
             _activeModal = id;
             _backdropGo.SetActive(true);
 
             var box = UiKit.CreateRect($"Modal_{id}", _modalHost);
             UiKit.SetAnchor(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(width, height));
-
-            if (showCloseX)
-            {
-                var closeBtn = UiKit.CreateGlossyButton("CloseX", box, "X", "red", 34f, () => Close());
-                UiKit.SetAnchor(closeBtn.GetComponent<RectTransform>(), new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-12f, -12f), new Vector2(82f, 82f));
-            }
 
             StartCoroutine(PopInRoutine(box));
             return box;
@@ -86,71 +86,113 @@ namespace LudoVibe
             if (rt == null) yield break;
             yield return Ease.Tween(0.22f, v =>
             {
-                if (rt != null) rt.localScale = Vector3.one * Mathf.LerpUnclamped(0.82f, 1f, v);
+                if (rt != null) rt.localScale = Vector3.one * Mathf.LerpUnclamped(0.84f, 1f, v);
             }, Ease.OutBack, true);
             if (rt != null) rt.localScale = Vector3.one;
         }
 
         public void UpdateTimers(string longTimer, string diwaliTimer)
         {
-            if (_rrTimerText != null) _rrTimerText.text = $"Resets in {longTimer}";
+            if (_rrTimerText != null) _rrTimerText.text = $"Resets in  {longTimer}";
             if (_diwaliTimerText != null) _diwaliTimerText.text = diwaliTimer;
         }
 
-        // ==================== 1. MATCH SETUP ====================
+        private void Update()
+        {
+            if (_congratsRaysRt != null)
+                _congratsRaysRt.Rotate(0f, 0f, -36f * Time.unscaledDeltaTime);
+
+            if (_fairyBulbs.Count > 0)
+            {
+                float t = Time.unscaledTime * 3.2f;
+                for (int i = 0; i < _fairyBulbs.Count; i++)
+                {
+                    var b = _fairyBulbs[i];
+                    if (b == null) continue;
+                    float wave = 0.5f + 0.5f * Mathf.Sin(t + i * 0.9f);
+                    b.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1.25f, wave);
+                    Color c = b.color; c.a = Mathf.Lerp(0.55f, 1f, wave); b.color = c;
+                }
+            }
+        }
+
+        // ==================== 1. MATCH SETUP (exact 05.png right) ====================
         public void OpenMatchSetup(MatchSetupConfig cfg)
         {
-            var box = PrepareModalBox(ModalId.MatchSetup, 960f, 1460f, false);
+            var box = PrepareModalBox(ModalId.MatchSetup, 960f, 1520f);
 
-            // Top bar inside setup
+            // Top Row: Back + Gold-bordered CoinPill with '+'
             var back = UiKit.CreateGlossyButton("BackBtn", box, string.Empty, "dark", 28f, () => Close());
-            UiKit.SetAnchor(back.GetComponent<RectTransform>(), new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(88f, 88f));
+            UiKit.SetAnchor(back.GetComponent<RectTransform>(), new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(90f, 90f));
             var arr = UiKit.CreateImage("Arr", back.transform, LudoArtFactory.GetBackArrowSprite(), Color.white);
             UiKit.SetAnchor(arr.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f, 46f));
 
-            var coinPill = UiKit.CreatePanel("SetupCoins", box, "pill", false);
-            UiKit.SetAnchor(coinPill.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), Vector2.zero, new Vector2(260f, 80f));
+            var coinPill = UiKit.CreatePanel("SetupCoins", box, "coin_pill", true);
+            UiKit.SetAnchor(coinPill.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), Vector2.zero, new Vector2(300f, 82f));
+            var cpBtn = coinPill.gameObject.AddComponent<UnityEngine.UI.Button>();
+            cpBtn.targetGraphic = coinPill;
+            cpBtn.onClick.AddListener(() => { Close(true); _app.GoScreen(ScreenId.Shop); });
             var ci = UiKit.CreateImage("Ic", coinPill.transform, LudoArtFactory.GetCoinSprite(), Color.white);
-            UiKit.SetAnchor(ci.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14f, 0f), new Vector2(52f, 52f));
-            var ct = UiKit.CreateText("Val", coinPill.transform, _app.State.Data.Coins.ToString("N0"), 30f, Palette.TextLight);
-            UiKit.SetAnchor(ct.rectTransform, new Vector2(0.3f, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            UiKit.SetAnchor(ci.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12f, 0f), new Vector2(56f, 56f));
+            var ct = UiKit.CreateText("Val", coinPill.transform, _app.State.Data.Coins.ToString("N0"), 32f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(ct.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-2f, 0f), new Vector2(-144f, 58f));
+            var plusB = UiKit.CreatePanel("Plus", coinPill.transform, "gold_white", false);
+            UiKit.SetAnchor(plusB.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-9f, 0f), new Vector2(60f, 60f));
+            var plusT = UiKit.CreateText("P", plusB.transform, "+", 38f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Warm);
+            UiKit.StretchFill(plusT.rectTransform, 0, 0, 0, 6);
 
+            // Hero mode art & Golden Title
             string artKey = cfg.Mode == GameMode.VsComputer ? "ai" : cfg.Mode == GameMode.LocalMultiplayer ? "local" : "snake";
             var hero = UiKit.CreateImage("SetupHero", box, LudoArtFactory.GetModeArtSprite(artKey), Color.white);
-            UiKit.SetAnchor(hero.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -60f), new Vector2(210f, 178f));
+            UiKit.SetAnchor(hero.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -52f), new Vector2(226f, 190f));
+            hero.preserveAspect = true;
 
             string titleStr = cfg.Mode == GameMode.VsComputer ? "CLASSIC MATCH" : cfg.Mode == GameMode.LocalMultiplayer ? "LOCAL MULTIPLAYER" : "SNAKE & LADDER";
-            var title = UiKit.CreateText("SetupTitle", box, titleStr, 54f, Palette.TextGold);
-            UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -242f), new Vector2(0, 68f));
+            var title = UiKit.CreateText("SetupTitle", box, titleStr, 60f, Palette.Hex("#FFE46B"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -240f), new Vector2(0, 74f));
 
+            // Glowing Royal-Navy Setup Card
             var card = UiKit.CreatePanel("SetupCard", box, "navy", false);
-            UiKit.SetAnchor(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -326f), new Vector2(920f, 940f));
+            UiKit.SetAnchor(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -330f), new Vector2(936f, 996f));
 
-            // Player Count Section
-            var l1 = UiKit.CreateText("LblP", card.transform, "SELECT PLAYERS", 28f, Palette.TextSoftBlue);
+            // 1) SELECT PLAYER (with 2 / 3 / 4 white player silhouette icons!)
+            var l1 = UiKit.CreateText("LblP", card.transform, "SELECT PLAYER", 28f, Palette.Hex("#A8DAFF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(l1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -26f), new Vector2(0, 42f));
 
             var pRow = UiKit.CreateRect("PlayerRow", card.transform);
-            UiKit.SetAnchor(pRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -80f), new Vector2(820f, 100f));
+            UiKit.SetAnchor(pRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -80f), new Vector2(844f, 108f));
             var phlg = pRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             phlg.spacing = 24f; phlg.childControlWidth = true; phlg.childControlHeight = true; phlg.childForceExpandWidth = true; phlg.childForceExpandHeight = true;
 
+            Sprite silSpr = LudoArtFactory.GetSilhouetteSprite();
             for (int n = 2; n <= 4; n++)
             {
                 int capturedN = n;
-                UiKit.CreateGlossyButton($"P_{n}", pRow, $"{n} PLAYERS", cfg.PlayerCount == n ? "orange" : "blue", 30f, () =>
+                var pb = UiKit.CreateGlossyButton($"P_{n}", pRow, string.Empty, cfg.PlayerCount == n ? "orange" : "blue", 30f, () =>
                 {
                     cfg.PlayerCount = capturedN;
                     OpenMatchSetup(cfg);
                 });
+                var silGroup = UiKit.CreateRect("Silhouettes", pb.transform);
+                UiKit.SetAnchor(silGroup, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(n * 44f, 52f));
+                var sh = silGroup.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                sh.spacing = 4f; sh.childAlignment = TextAnchor.MiddleCenter;
+                sh.childControlWidth = false; sh.childControlHeight = false;
+                for (int k = 0; k < n; k++)
+                {
+                    var sImg = UiKit.CreateImage($"S_{k}", silGroup, silSpr, Color.white);
+                    sImg.rectTransform.sizeDelta = new Vector2(40f, 46f);
+                }
             }
 
-            // Color Pick Section
-            var l2 = UiKit.CreateText("LblC", card.transform, "SELECT TOKEN COLOR & SKIN", 28f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(l2.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -220f), new Vector2(0, 42f));
+            AddSetupDivider(card.transform, -214f);
+
+            // 2) SELECT TOKEN / COLOR
+            var l2 = UiKit.CreateText("LblC", card.transform, "SELECT TOKEN / COLOR", 28f, Palette.Hex("#A8DAFF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(l2.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -234f), new Vector2(0, 42f));
 
             var cRow = UiKit.CreateRect("ColorRow", card.transform);
-            UiKit.SetAnchor(cRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -276f), new Vector2(820f, 132f));
+            UiKit.SetAnchor(cRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -290f), new Vector2(844f, 140f));
             var chlg = cRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             chlg.spacing = 24f; chlg.childControlWidth = true; chlg.childControlHeight = true; chlg.childForceExpandWidth = true; chlg.childForceExpandHeight = true;
 
@@ -164,57 +206,79 @@ namespace LudoVibe
                     OpenMatchSetup(cfg);
                 });
                 var ic = UiKit.CreateImage("Tok", cb.transform, LudoArtFactory.GetTokenSprite("pin", pc), Color.white);
-                UiKit.StretchFill(ic.rectTransform, 18f, 18f, 14f, 18f);
+                UiKit.StretchFill(ic.rectTransform, 18f, 18f, 14f, 20f);
                 ic.preserveAspect = true;
             }
 
-            // Skin Carousel Row
+            // Skin Carousel Row: 2x2 mini colored token grids + corner gold-rimmed padlock badge!
             var sRow = UiKit.CreateRect("SkinRow", card.transform);
-            UiKit.SetAnchor(sRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -432f), new Vector2(820f, 136f));
-            var shlg = sRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            shlg.spacing = 14f; shlg.childControlWidth = true; shlg.childControlHeight = true; shlg.childForceExpandWidth = true; shlg.childForceExpandHeight = true;
+            UiKit.SetAnchor(sRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -456f), new Vector2(844f, 144f));
 
-            UiKit.CreateGlossyButton("PrevSkin", sRow, "<", "dark", 36f, () =>
+            var prevBtn = UiKit.CreateGlossyButton("PrevSkin", sRow, "<", "dark", 42f, () =>
             {
                 cfg.SkinOffset = Mathf.Max(0, cfg.SkinOffset - 2);
                 OpenMatchSetup(cfg);
-            });
+            }, Palette.GoldBright);
+            UiKit.SetAnchor(prevBtn.GetComponent<RectTransform>(), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(76f, 128f));
+
+            var thumbs = UiKit.CreateRect("SkinThumbs", sRow);
+            UiKit.SetAnchor(thumbs, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(652f, 140f));
+            var thlg = thumbs.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            thlg.spacing = 24f; thlg.childControlWidth = true; thlg.childControlHeight = true; thlg.childForceExpandWidth = true; thlg.childForceExpandHeight = true;
 
             int maxVis = Mathf.Min(4, GameCatalog.TokenSkins.Length - cfg.SkinOffset);
+            PlayerColor[] quadCols = { PlayerColor.Yellow, PlayerColor.Red, PlayerColor.Green, PlayerColor.Blue };
             for (int i = 0; i < maxVis; i++)
             {
                 var sk = GameCatalog.TokenSkins[cfg.SkinOffset + i];
                 bool owned = _app.State.OwnsToken(sk.Id);
                 bool eq = _app.State.Data.EquippedToken == sk.Id;
-                var sb = UiKit.CreateGlossyButton($"Skin_{sk.Id}", sRow, string.Empty, eq ? "orange" : "dark", 20f, () =>
+                var sb = UiKit.CreateGlossyButton($"Skin_{sk.Id}", thumbs, string.Empty, eq ? "orange" : "dark", 20f, () =>
                 {
                     if (!owned) OpenItemPreview(false, sk.Id);
                     else { _app.State.EquipToken(sk.Id); OpenMatchSetup(cfg); }
                 });
-                var ic = UiKit.CreateImage("SkIc", sb.transform, LudoArtFactory.GetTokenSprite(sk.Id, cfg.HumanColor), Color.white);
-                UiKit.StretchFill(ic.rectTransform, 14f, 14f, 12f, 20f);
-                ic.preserveAspect = true;
+
+                var qGrid = UiKit.CreateRect("Quad", sb.transform);
+                UiKit.StretchFill(qGrid, 14f, 14f, 12f, 16f);
+                var qg = qGrid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
+                qg.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
+                qg.constraintCount = 2;
+                qg.cellSize = new Vector2(52f, 52f);
+                qg.spacing = new Vector2(6f, 6f);
+                qg.childAlignment = TextAnchor.MiddleCenter;
+                foreach (var qc in quadCols)
+                {
+                    var ti = UiKit.CreateImage($"Q_{qc}", qGrid, LudoArtFactory.GetTokenSprite(sk.Id, qc), Color.white);
+                    ti.preserveAspect = true;
+                }
+
                 if (!owned)
                 {
-                    var lockTxt = UiKit.CreateText("Lock", sb.transform, "LOCKED", 16f, Palette.GoldBright);
-                    UiKit.SetAnchor(lockTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 6f), new Vector2(0, 26f));
+                    var lockCircle = UiKit.CreateImage("LockBadge", sb.transform, LudoArtFactory.GetCircleSprite(), Palette.Hex("#142857"));
+                    UiKit.SetAnchor(lockCircle.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0.5f, 0.5f), new Vector2(10f, 10f), new Vector2(46f, 46f));
+                    var lockIc = UiKit.CreateImage("LockIc", lockCircle.transform, LudoArtFactory.GetNavLockSprite(), Palette.GoldBright);
+                    UiKit.StretchFill(lockIc.rectTransform, 8f, 8f, 8f, 8f);
                 }
             }
 
-            UiKit.CreateGlossyButton("NextSkin", sRow, ">", "dark", 36f, () =>
+            var nextBtn = UiKit.CreateGlossyButton("NextSkin", sRow, ">", "dark", 42f, () =>
             {
                 cfg.SkinOffset = Mathf.Min(GameCatalog.TokenSkins.Length - 4, cfg.SkinOffset + 2);
                 OpenMatchSetup(cfg);
-            });
+            }, Palette.GoldBright);
+            UiKit.SetAnchor(nextBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(76f, 128f));
 
-            // Entry Fee Section
-            var l3 = UiKit.CreateText("LblFee", card.transform, "ENTRY FEE", 28f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(l3.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -612f), new Vector2(0, 42f));
+            AddSetupDivider(card.transform, -626f);
+
+            // 3) Entry Fee
+            var l3 = UiKit.CreateText("LblFee", card.transform, "Entry Fee", 29f, Palette.Hex("#A8DAFF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(l3.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -646f), new Vector2(0, 42f));
 
             var feeRow = UiKit.CreateRect("FeeRow", card.transform);
-            UiKit.SetAnchor(feeRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -670f), new Vector2(540f, 92f));
+            UiKit.SetAnchor(feeRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -704f), new Vector2(540f, 92f));
 
-            var minus = UiKit.CreateGlossyButton("FeeMinus", feeRow, "-", "green", 44f, () =>
+            var minus = UiKit.CreateGlossyButton("FeeMinus", feeRow, "-", "green", 48f, () =>
             {
                 cfg.FeeIndex = Mathf.Max(0, cfg.FeeIndex - 1);
                 OpenMatchSetup(cfg);
@@ -223,10 +287,12 @@ namespace LudoVibe
 
             var feeBox = UiKit.CreatePanel("FeeVal", feeRow, "pill", false);
             UiKit.SetAnchor(feeBox.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(316f, 88f));
-            var feeTxt = UiKit.CreateText("Txt", feeBox.transform, $"{cfg.EntryFee:N0} COINS", 34f, Palette.TextGold);
-            UiKit.StretchFill(feeTxt.rectTransform);
+            var fCoin = UiKit.CreateImage("FeeCoin", feeBox.transform, LudoArtFactory.GetCoinSprite(), Color.white);
+            UiKit.SetAnchor(fCoin.rectTransform, new Vector2(0.24f, 0.5f), new Vector2(0.24f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(50f, 50f));
+            var feeTxt = UiKit.CreateText("Txt", feeBox.transform, $"{cfg.EntryFee:N0}", 38f, Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(feeTxt.rectTransform, new Vector2(0.38f, 0), new Vector2(0.96f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
 
-            var plus = UiKit.CreateGlossyButton("FeePlus", feeRow, "+", "green", 44f, () =>
+            var plus = UiKit.CreateGlossyButton("FeePlus", feeRow, "+", "green", 48f, () =>
             {
                 cfg.FeeIndex = Mathf.Min(GameCatalog.EntryFees.Length - 1, cfg.FeeIndex + 1);
                 OpenMatchSetup(cfg);
@@ -235,44 +301,62 @@ namespace LudoVibe
 
             if (_app.State.Data.Coins < cfg.EntryFee)
             {
-                var warn = UiKit.CreateText("LowWarn", card.transform, "Not Enough Coins!", 28f, Palette.HighlightRed);
-                UiKit.SetAnchor(warn.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -776f), new Vector2(520f, 44f));
-                var get500 = UiKit.CreateGlossyButton("Get500Btn", card.transform, "GET +500 FREE COINS", "blue", 28f, () =>
+                var warn = UiKit.CreateText("LowWarn", card.transform, "Not Enough Coins!", 30f, Palette.Hex("#FF4D64"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(warn.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -810f), new Vector2(520f, 44f));
+                var get500 = UiKit.CreateGlossyButton("Get500Btn", card.transform, string.Empty, "blue", 28f, () =>
                 {
                     _app.GrantCoins(500, "+500 Free Coins Collected!");
                     OpenMatchSetup(cfg);
                 });
-                UiKit.SetAnchor(get500.GetComponent<RectTransform>(), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -826f), new Vector2(460f, 84f));
+                UiKit.SetAnchor(get500.GetComponent<RectTransform>(), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -864f), new Vector2(360f, 88f));
+                var pIc = UiKit.CreateImage("Play", get500.transform, LudoArtFactory.GetPlayTriangleSprite(), Color.white);
+                UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.14f, 0.52f), new Vector2(0.14f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 26f));
+                var gTxt = UiKit.CreateText("Txt", get500.transform, "GET  500", 32f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(gTxt.rectTransform, new Vector2(0.22f, 0), new Vector2(0.95f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             }
             else
             {
-                var potInfo = UiKit.CreateText("PotInfo", card.transform, $"Winner Pot: {cfg.EntryFee * cfg.PlayerCount:N0} Coins", 30f, Palette.HighlightGreen);
-                UiKit.SetAnchor(potInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -802f), new Vector2(720f, 54f));
+                var potInfo = UiKit.CreateText("PotInfo", card.transform, $"Winner Pot: {cfg.EntryFee * cfg.PlayerCount:N0} Coins", 30f, Palette.HighlightGreen, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(potInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -836f), new Vector2(720f, 52f));
             }
 
-            // Start Match Big Gold CTA
-            var startBtn = UiKit.CreateGlossyButton("StartMatchBtn", box, "START MATCH", "gold", 44f, () => _app.StartConfiguredMatch(cfg));
-            UiKit.SetAnchor(startBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(680f, 132f));
+            // Big Gold-White START MATCH button (exact .btn-gold-white!)
+            var startBtn = UiKit.CreateGlossyButton("StartMatchBtn", box, "START MATCH", "gold_white", 50f, () => _app.StartConfiguredMatch(cfg));
+            UiKit.SetAnchor(startBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 20f), new Vector2(710f, 136f));
         }
 
-        // ==================== 2. REWARD RUSH ====================
+        private static void AddSetupDivider(Transform parent, float yPos)
+        {
+            var div = UiKit.CreateImage("Divider", parent, null, Palette.Hex("#48C2FF", 0.25f));
+            UiKit.SetAnchor(div.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, yPos), new Vector2(-64f, 3f));
+        }
+
+        // ==================== 2. REWARD RUSH (exact 05.png center) ====================
         public void OpenRewardRush()
         {
-            var box = PrepareModalBox(ModalId.RewardRush, 920f, 1280f, true);
+            var box = PrepareModalBox(ModalId.RewardRush, 940f, 1460f);
+
             var sheet = UiKit.CreatePanel("RRSheet", box, "cream", false);
-            UiKit.StretchFill(sheet.rectTransform, 0f, 0f, 40f, 0f);
-            sheet.transform.SetAsFirstSibling();
+            UiKit.StretchFill(sheet.rectTransform, 0f, 0f, 136f, 0f);
 
-            var ribbon = UiKit.CreateRedRibbon("RRRibbon", box, "REWARD RUSH", 780f, 102f, 44f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -38f), new Vector2(780f, 102f));
+            // Protruding Clapperboard + Coins Hero Graphic at Top
+            var hero = UiKit.CreateImage("RRHero", box, LudoArtFactory.GetClapperCoinsHeroSprite(), Color.white);
+            UiKit.SetAnchor(hero.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, 22f), new Vector2(460f, 252f));
+            hero.preserveAspect = true;
 
-            _rrTimerText = UiKit.CreateText("RRTimer", sheet.transform, "Resets in 11h 59m 54s", 30f, Palette.WarmSubText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-            UiKit.SetAnchor(_rrTimerText.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -88f), new Vector2(0, 48f));
+            // Folded Red Ribbon overlapping top of cream sheet
+            var ribbon = UiKit.CreateRedRibbon("RRRibbon", box, "REWARD RUSH", 860f, 136f, 48f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -214f), new Vector2(860f, 136f));
+
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -142f));
+
+            _rrTimerText = UiKit.CreateText("RRTimer", sheet.transform, "Resets in  11h 59m 54s", 31f, Palette.Hex("#6E3A0D"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(_rrTimerText.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -152f), new Vector2(0, 48f));
 
             var list = UiKit.CreateRect("Tiers", sheet.transform);
-            UiKit.SetAnchor(list, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -158f), new Vector2(820f, 780f));
+            UiKit.SetAnchor(list, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -216f), new Vector2(836f, 840f));
             var vlg = list.gameObject.AddComponent<UnityEngine.UI.VerticalLayoutGroup>();
-            vlg.spacing = 24f; vlg.childControlWidth = true; vlg.childControlHeight = true; vlg.childForceExpandWidth = true; vlg.childForceExpandHeight = true;
+            vlg.spacing = 12f; vlg.childControlWidth = true; vlg.childControlHeight = false; vlg.childForceExpandWidth = true;
 
             var data = _app.State.Data;
             for (int rev = GameCatalog.RewardRushTiers.Length - 1; rev >= 0; rev--)
@@ -282,20 +366,31 @@ namespace LudoVibe
                 bool claimed = data.RewardRushClaimed.Contains(tierIdx);
                 bool unlocked = tierIdx <= data.RewardRushUnlocked;
 
-                string style = claimed ? "dark" : "blue";
-                var row = UiKit.CreatePanel($"Tier_{tierIdx}", list, style, false);
-                var coinIc = UiKit.CreateImage("Coin", row.transform, LudoArtFactory.GetCoinSprite(), Color.white);
-                UiKit.SetAnchor(coinIc.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(36f, 0f), new Vector2(74f, 74f));
+                var tierWrap = UiKit.CreateRect($"TierWrap_{tierIdx}", list);
+                tierWrap.sizeDelta = new Vector2(0f, tierIdx > 0 ? 196f : 144f);
 
-                var amtTxt = UiKit.CreateText("Amt", row.transform, $"{tier.Coins:N0} COINS", 40f, claimed ? Palette.TextSoftBlue : Palette.TextLight, TextAlignmentOptions.Left);
-                UiKit.SetAnchor(amtTxt.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(132f, 0f), new Vector2(-360f, 72f));
+                string style = claimed ? "dark" : "blue";
+                var row = UiKit.CreatePanel($"Tier_{tierIdx}", tierWrap, style, false);
+                UiKit.SetAnchor(row.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0f, 136f));
 
                 if (claimed)
                 {
-                    var st = UiKit.CreateText("Claimed", row.transform, "CLAIMED", 28f, Palette.HighlightGreen, TextAlignmentOptions.Right);
-                    UiKit.SetAnchor(st.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-34f, 0f), new Vector2(220f, 56f));
+                    var chk = UiKit.CreateImage("Check", row.transform, LudoArtFactory.GetCheckmarkSprite(), Color.white);
+                    UiKit.SetAnchor(chk.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(36f, 0f), new Vector2(54f, 54f));
                 }
-                else if (unlocked)
+                else if (!unlocked)
+                {
+                    var lk = UiKit.CreateImage("Lock", row.transform, LudoArtFactory.GetNavLockSprite(), Palette.GoldBright);
+                    UiKit.SetAnchor(lk.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-34f, -18f), new Vector2(50f, 50f));
+                }
+
+                var coinIc = UiKit.CreateImage("Coin", row.transform, LudoArtFactory.GetCoinSprite(), Color.white);
+                UiKit.SetAnchor(coinIc.rectTransform, new Vector2(0.36f, 0.52f), new Vector2(0.36f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(74f, 74f));
+
+                var amtTxt = UiKit.CreateText("Amt", row.transform, tier.Coins.ToString(), 52f, claimed ? new Color(1, 1, 1, 0.65f) : Color.white, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Medium);
+                UiKit.SetAnchor(amtTxt.rectTransform, new Vector2(0.43f, 0.52f), new Vector2(0.75f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(0, 74f));
+
+                if (unlocked && !claimed)
                 {
                     var claimBtn = UiKit.CreateGlossyButton("ClaimBtn", row.transform, "CLAIM", "gold", 30f, () =>
                     {
@@ -303,104 +398,142 @@ namespace LudoVibe
                         _app.GrantCoins(tier.Coins, null);
                         OpenCongrats("REWARD CLAIMED", $"+{tier.Coins:N0} COINS", false);
                     });
-                    UiKit.SetAnchor(claimBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24f, 0f), new Vector2(220f, 92f));
+                    UiKit.SetAnchor(claimBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-22f, 2f), new Vector2(198f, 84f));
                 }
-                else
+
+                // Exact ludo.html brown/green ▶ ad-chips between tiers!
+                if (tierIdx > 0)
                 {
-                    var lk = UiKit.CreateText("Locked", row.transform, $"LOCKED ({tier.AdsNeeded} AD)", 25f, Palette.GoldSoft, TextAlignmentOptions.Right);
-                    UiKit.SetAnchor(lk.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-30f, 0f), new Vector2(260f, 56f));
+                    var chipsRow = UiKit.CreateRect("AdChips", tierWrap);
+                    UiKit.SetAnchor(chipsRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 4f), new Vector2(tier.AdsNeeded * 86f, 48f));
+                    var ch = chipsRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                    ch.spacing = 16f; ch.childAlignment = TextAnchor.MiddleCenter;
+                    ch.childControlWidth = false; ch.childControlHeight = false;
+
+                    bool ready = unlocked && !claimed;
+                    Sprite chipSpr = LudoArtFactory.GetRoundedPanelSprite(ready ? "rr_chip_ready" : "rr_chip_brown",
+                        ready ? Palette.Hex("#23E63C") : Palette.Hex("#7A4B33"),
+                        ready ? Palette.Hex("#0E9E1F") : Palette.Hex("#5E3520"),
+                        ready ? Palette.Hex("#9BFF94") : Palette.Hex("#522E1B"), 10f, 2f, 2f, Palette.Hex("#361B0E"), false);
+
+                    for (int a = 0; a < tier.AdsNeeded; a++)
+                    {
+                        var chip = UiKit.CreateImage($"Chip_{a}", chipsRow, chipSpr, Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+                        chip.rectTransform.sizeDelta = new Vector2(68f, 42f);
+                        var pIc = UiKit.CreateImage("Play", chip.transform, LudoArtFactory.GetPlayTriangleSprite(), Color.white);
+                        UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(22f, 22f));
+                    }
                 }
             }
 
-            var watchBtn = UiKit.CreateGlossyButton("WatchRRBtn", sheet.transform, "WATCH AD TO UNLOCK NEXT", "gold", 32f, () =>
+            // Bottom Golden ▶ WATCH button + caption
+            var watchBtn = UiKit.CreateGlossyButton("WatchRRBtn", sheet.transform, string.Empty, "gold", 40f, () =>
             {
                 if (data.RewardRushUnlocked < GameCatalog.RewardRushTiers.Length - 1)
                 {
                     data.RewardRushUnlocked++;
                     _app.State.Save();
                     SfxManager.Instance?.Play(SfxId.Coin);
-                    _app.ShowToast("Next Reward Rush Tier Unlocked!");
+                    _app.ShowToast("Ad Watched! Next Reward Rush Tier Unlocked!");
                     OpenRewardRush();
                 }
                 else
                 {
-                    _app.ShowToast("All tiers unlocked — tap CLAIM!");
+                    _app.ShowToast("All Reward Rush tiers unlocked — tap CLAIM!");
                 }
             });
-            UiKit.SetAnchor(watchBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 88f), new Vector2(680f, 114f));
+            UiKit.SetAnchor(watchBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 92f), new Vector2(580f, 122f));
+            var wpIc = UiKit.CreateImage("Play", watchBtn.transform, LudoArtFactory.GetPlayTriangleSprite(), Palette.WarmBrownText);
+            UiKit.SetAnchor(wpIc.rectTransform, new Vector2(0.28f, 0.54f), new Vector2(0.28f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(34f, 34f));
+            var wTxt = UiKit.CreateText("Txt", watchBtn.transform, "WATCH", 44f, Palette.WarmBrownText, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(wTxt.rectTransform, new Vector2(0.36f, 0), new Vector2(0.95f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 4f), new Vector2(0, -10f));
 
-            var note = UiKit.CreateText("RRNote", sheet.transform, "Unlock tiers to claim bonus coins every day!", 24f, Palette.WarmSubText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-            UiKit.SetAnchor(note.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(-24f, 44f));
+            var note = UiKit.CreateText("RRNote", sheet.transform, "Watch Ads to unlock rewards and claim it!", 26f, Palette.Hex("#824816"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(note.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 26f), new Vector2(-24f, 44f));
         }
 
-        // ==================== 3. DAILY REWARDS ====================
+        // ==================== 3. DAILY REWARDS (exact 06_part1.png center — floating directly on scrim!) ====================
         public void OpenDailyRewards()
         {
-            var box = PrepareModalBox(ModalId.DailyRewards, 940f, 1260f, true);
-            var panel = UiKit.CreatePanel("DailyBg", box, "navy", false);
-            UiKit.StretchFill(panel.rectTransform, 0f, 0f, 48f, 0f);
-            panel.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.DailyRewards, 940f, 1280f);
 
-            var ribbon = UiKit.CreateRedRibbon("DailyRibbon", box, "DAILY REWARDS", 780f, 102f, 44f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -44f), new Vector2(780f, 102f));
+            var ribbon = UiKit.CreateRedRibbon("DailyRibbon", box, "DAILY REWARDS", 840f, 136f, 48f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -8f), new Vector2(840f, 136f));
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-10f, -20f));
 
-            var gridRt = UiKit.CreateRect("DailyGrid6", panel.transform);
-            UiKit.SetAnchor(gridRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -100f), new Vector2(860f, 640f));
+            var gridRt = UiKit.CreateRect("DailyGrid6", box);
+            UiKit.SetAnchor(gridRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -174f), new Vector2(910f, 650f));
             var glg = gridRt.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
             glg.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
             glg.constraintCount = 3;
-            glg.cellSize = new Vector2(268f, 300f);
+            glg.cellSize = new Vector2(286f, 308f);
             glg.spacing = new Vector2(24f, 24f);
             glg.childAlignment = TextAnchor.MiddleCenter;
 
-            string[] labels = { "TODAY", "TOMORROW", "DAY 03", "DAY 04", "DAY 05", "DAY 06" };
+            string[] labels = { "Today", "Tomorrow", "Day 03", "Day 04", "Day 05", "Day 06" };
             for (int i = 0; i < 6; i++)
             {
                 int day = i + 1;
                 int amt = GameCatalog.DailyRewardAmounts[i];
                 bool claimed = _app.State.Data.DailyClaimed.Contains(day);
-                string style = claimed ? "dark" : (i == 0 ? "gold" : i == 1 ? "purple" : "blue");
+                string style = claimed ? "dark" : (i == 0 ? "day_today" : i == 1 ? "day_tomorrow" : "day_blue");
 
                 var btn = UiKit.CreateGlossyButton($"Day_{day}", gridRt, string.Empty, style, 26f, () => ClaimDaily(day));
-                var lt = UiKit.CreateText("Lbl", btn.transform, labels[i], 26f, i == 0 && !claimed ? Palette.WarmBrownText : Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, !(i == 0 && !claimed));
-                UiKit.SetAnchor(lt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -16f), new Vector2(0, 42f));
+                var lt = UiKit.CreateText("Lbl", btn.transform, labels[i], 30f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(lt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -16f), new Vector2(0, 44f));
 
                 var ic = UiKit.CreateImage("Ic", btn.transform, i < 3 ? LudoArtFactory.GetCoinSprite() : LudoArtFactory.GetCoinStackSprite(), Color.white);
-                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(118f, 118f));
+                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.53f), new Vector2(0.5f, 0.53f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(124f, 124f));
 
                 var pill = UiKit.CreatePanel("AmtPill", btn.transform, "pill", false);
-                UiKit.SetAnchor(pill.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 18f), new Vector2(210f, 54f));
-                var at = UiKit.CreateText("Amt", pill.transform, claimed ? "CLAIMED" : $"+{amt}", 26f, claimed ? Palette.HighlightGreen : Palette.TextGold);
+                UiKit.SetAnchor(pill.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 22f), new Vector2(214f, 52f));
+                var at = UiKit.CreateText("Amt", pill.transform, claimed ? "CLAIMED" : $"+{amt}", 28f, claimed ? Palette.HighlightGreen : Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
                 UiKit.StretchFill(at.rectTransform);
             }
 
-            // Day 7 Mega Card
+            // Wide Golden Day 07 Card with Orange Header Strip
             bool d7Claimed = _app.State.Data.DailyClaimed.Contains(7);
-            var day7 = UiKit.CreateGlossyButton("Day7Card", panel.transform, string.Empty, d7Claimed ? "dark" : "gold", 30f, () => ClaimDaily(7));
-            UiKit.SetAnchor(day7.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 114f), new Vector2(852f, 290f));
-            var d7Title = UiKit.CreateText("D7Title", day7.transform, d7Claimed ? "DAY 07 — CLAIMED" : "DAY 07 GRAND SURPRISE", 32f, d7Claimed ? Palette.HighlightGreen : Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, d7Claimed);
-            UiKit.SetAnchor(d7Title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -16f), new Vector2(0, 48f));
+            var day7 = UiKit.CreateGlossyButton("Day7Card", box, string.Empty, d7Claimed ? "dark" : "day7", 30f, () => ClaimDaily(7));
+            UiKit.SetAnchor(day7.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 108f), new Vector2(910f, 306f));
+
+            var d7Hdr = UiKit.CreateImage("D7Hdr", day7.transform,
+                LudoArtFactory.GetTopRoundedPanelSprite("d7_hdr", Palette.Hex("#F08F00"), Palette.Hex("#D97400"), Palette.Hex("#FFE680"), 14f, 0f),
+                Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(d7Hdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -6f), new Vector2(-12f, 64f));
+            var d7Title = UiKit.CreateText("D7Title", d7Hdr.transform, d7Claimed ? "Day 07 — CLAIMED" : "Day 07", 34f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.StretchFill(d7Title.rectTransform);
 
             var d7Row = UiKit.CreateRect("D7Items", day7.transform);
-            UiKit.SetAnchor(d7Row, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 26f), new Vector2(-48f, 196f));
+            UiKit.SetAnchor(d7Row, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 24f), new Vector2(-36f, 200f));
             var d7h = d7Row.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            d7h.spacing = 18f; d7h.childControlWidth = true; d7h.childControlHeight = true; d7h.childForceExpandWidth = true; d7h.childForceExpandHeight = true;
+            d7h.spacing = 8f; d7h.childAlignment = TextAnchor.MiddleCenter;
+            d7h.childControlWidth = true; d7h.childControlHeight = true; d7h.childForceExpandWidth = false; d7h.childForceExpandHeight = true;
 
             void D7Item(Sprite spr, string sub)
             {
                 var it = UiKit.CreateRect("Item", d7Row);
+                var le = it.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                le.flexibleWidth = 1f;
                 var img = UiKit.CreateImage("Ic", it, spr, Color.white);
-                UiKit.SetAnchor(img.rectTransform, new Vector2(0.5f, 0.65f), new Vector2(0.5f, 0.65f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(114f, 114f));
+                UiKit.SetAnchor(img.rectTransform, new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(118f, 118f));
                 img.preserveAspect = true;
-                var txt = UiKit.CreateText("Sub", it, sub, 26f, d7Claimed ? Palette.TextLight : Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, d7Claimed);
+                var txt = UiKit.CreateText("Sub", it, sub, 24f, d7Claimed ? Color.white : Palette.Hex("#5C2800"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
                 UiKit.SetAnchor(txt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 44f));
             }
-            D7Item(LudoArtFactory.GetCoinStackSprite(), "+3,000 Coins");
-            D7Item(LudoArtFactory.GetNoAdsSprite(), "3 Days No Ads");
+            void D7Plus()
+            {
+                var p = UiKit.CreateText("Plus", d7Row, "+", 44f, d7Claimed ? Color.white : Palette.Hex("#5C2800"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+                var le = p.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                le.preferredWidth = 36f; le.flexibleWidth = 0f;
+            }
+            D7Item(LudoArtFactory.GetCoinStackSprite(), "+3000");
+            D7Plus();
+            D7Item(LudoArtFactory.GetNoAdsSprite(), "3 Days");
+            D7Plus();
             D7Item(LudoArtFactory.GetTokenSprite("balloon", PlayerColor.Red), "Balloon Pawn");
 
-            var subNote = UiKit.CreateText("DailyNote", panel.transform, "Log in 7 days straight for the awesome grand surprise!", 25f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(subNote.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 34f), new Vector2(-24f, 52f));
+            var subNote = UiKit.CreateText("DailyNote", box, "Log in 7 days straight to get awesome surprise!", 29f, Palette.Hex("#D6E8FF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(subNote.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(-24f, 52f));
         }
 
         private void ClaimDaily(int day)
@@ -416,66 +549,97 @@ namespace LudoVibe
                 _app.State.Data.NoAdsDays += 3;
                 _app.State.UnlockAndEquipToken("balloon");
                 _app.GrantCoins(3000, null);
-                OpenCongrats("DAY 07 SURPRISE!", "+3,000 + BALLOON PAWN", false);
+                OpenCongrats("DAY 07 SURPRISE!", "+3000 + BALLOON PAWN", false);
             }
             else
             {
                 int amt = GameCatalog.DailyRewardAmounts[day - 1];
                 _app.GrantCoins(amt, null);
-                OpenCongrats($"DAY 0{day} REWARD", $"+{amt:N0} COINS", false);
+                OpenCongrats($"DAY 0{day} REWARD", $"+{amt} COINS", false);
             }
         }
 
-        // ==================== 4. DIWALI SPECIAL ====================
+        // ==================== 4. DIWALI SPECIAL (exact 06_part1.png left) ====================
         public void OpenDiwaliSpecial()
         {
-            var box = PrepareModalBox(ModalId.DiwaliSpecial, 920f, 1180f, true);
+            var box = PrepareModalBox(ModalId.DiwaliSpecial, 920f, 1260f);
+
             var frame = UiKit.CreatePanel("DiwaliFrame", box, "diwali", false);
-            UiKit.StretchFill(frame.rectTransform, 0f, 0f, 0f, 180f);
-            frame.transform.SetAsFirstSibling();
+            UiKit.StretchFill(frame.rectTransform, 0f, 0f, 0f, 244f);
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -12f));
 
-            var title = UiKit.CreateText("DiwaliTitle", frame.transform, "DIWALI\n<size=38>SPECIAL BUNDLE</size>", 74f, Palette.GoldBright);
-            UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -46f), new Vector2(-40f, 180f));
+            // 9 Twinkling Fairy Light Bulbs across top of Diwali frame!
+            var bulbsRow = UiKit.CreateRect("FairyLights", frame.transform);
+            UiKit.SetAnchor(bulbsRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -24f), new Vector2(-72f, 28f));
+            var bh = bulbsRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            bh.childAlignment = TextAnchor.MiddleCenter; bh.childControlWidth = false; bh.childControlHeight = false; bh.spacing = 68f;
+            Sprite circle = LudoArtFactory.GetCircleSprite();
+            for (int i = 0; i < 9; i++)
+            {
+                var bulb = UiKit.CreateImage($"Bulb_{i}", bulbsRow, circle, i % 2 == 0 ? Palette.Hex("#FFF6A8") : Palette.Hex("#FF94D2"));
+                bulb.rectTransform.sizeDelta = new Vector2(22f, 22f);
+                _fairyBulbs.Add(bulb);
+            }
 
+            var diwaliTitle = UiKit.CreateText("DiwaliTitle", frame.transform, "Diwali", 94f, Palette.Hex("#FFD233"), TextAlignmentOptions.Center, FontStyles.Bold | FontStyles.Italic, TextStroke.Warm);
+            UiKit.SetAnchor(diwaliTitle.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -54f), new Vector2(-40f, 114f));
+            var diwaliSub = UiKit.CreateText("DiwaliSub", frame.transform, "S P E C I A L", 38f, Palette.Hex("#FFF4C2"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(diwaliSub.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -162f), new Vector2(-40f, 54f));
+
+            // Items Row with '+' signs
             var itemsPanel = UiKit.CreatePanel("DiwaliItems", frame.transform, "pill", false);
-            UiKit.SetAnchor(itemsPanel.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -264f), new Vector2(820f, 300f));
+            UiKit.SetAnchor(itemsPanel.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -246f), new Vector2(856f, 290f));
             var hlg = itemsPanel.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            hlg.spacing = 20f; hlg.padding = new RectOffset(24, 24, 24, 24);
+            hlg.spacing = 6f; hlg.padding = new RectOffset(14, 14, 22, 22);
             hlg.childControlWidth = true; hlg.childControlHeight = true; hlg.childForceExpandWidth = true; hlg.childForceExpandHeight = true;
 
             void AddDiwaliItem(Sprite spr, string name)
             {
                 var it = UiKit.CreateRect(name, itemsPanel.transform);
                 var ic = UiKit.CreateImage("Ic", it, spr, Color.white);
-                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(144f, 144f));
+                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(138f, 138f));
                 ic.preserveAspect = true;
-                var lb = UiKit.CreateText("Lb", it, name, 26f, Palette.GoldSoft);
-                UiKit.SetAnchor(lb.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 48f));
+                var lb = UiKit.CreateText("Lb", it, name, 23f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(lb.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 46f));
+            }
+            void AddPlus()
+            {
+                var p = UiKit.CreateText("Plus", itemsPanel.transform, "+", 44f, Palette.GoldBright, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                var le = p.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                le.preferredWidth = 30f; le.flexibleWidth = 0f;
             }
             AddDiwaliItem(LudoArtFactory.GetTokenSprite("lantern", PlayerColor.Blue), "Lamp Pawn");
+            AddPlus();
             AddDiwaliItem(LudoArtFactory.GetDiceSprite("diwali", 6), "Diwali Dice");
+            AddPlus();
             AddDiwaliItem(LudoArtFactory.GetTokenSprite("diya", PlayerColor.Red), "Dia Pawn");
 
+            // 2 Bonus Cards with red "Bonus" corner pills!
             var bonusRow = UiKit.CreateRect("BonusRow", frame.transform);
-            UiKit.SetAnchor(bonusRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 134f), new Vector2(820f, 240f));
+            UiKit.SetAnchor(bonusRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 56f), new Vector2(836f, 250f));
             var bhlg = bonusRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            bhlg.spacing = 26f; bhlg.childControlWidth = true; bhlg.childControlHeight = true; bhlg.childForceExpandWidth = true; bhlg.childForceExpandHeight = true;
+            bhlg.spacing = 28f; bhlg.childControlWidth = true; bhlg.childControlHeight = true; bhlg.childForceExpandWidth = true; bhlg.childForceExpandHeight = true;
 
             void AddBonus(Sprite spr, string txt)
             {
-                var card = UiKit.CreatePanel("BonusCard", bonusRow, "navy", false);
+                var card = UiKit.CreateImage("BonusCard", bonusRow,
+                    LudoArtFactory.GetRoundedPanelSprite("diwali_bonus_card", Palette.Hex("#280A66", 0.85f), Palette.Hex("#1E0652", 0.90f), Palette.Hex("#FFC438", 0.55f), 16f, 2.5f, 0f, default, false),
+                    Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+                var pill = UiKit.CreatePanel("BonusPill", card.transform, "tag_red", false);
+                UiKit.SetAnchor(pill.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(20f, 4f), new Vector2(114f, 40f));
+                var pt = UiKit.CreateText("Txt", pill.transform, "Bonus", 21f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.StretchFill(pt.rectTransform);
+
                 var ic = UiKit.CreateImage("Ic", card.transform, spr, Color.white);
-                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(108f, 108f));
-                var lb = UiKit.CreateText("Lb", card.transform, txt, 30f, Palette.TextLight);
-                UiKit.SetAnchor(lb.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16f), new Vector2(0, 50f));
+                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.60f), new Vector2(0.5f, 0.60f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(112f, 112f));
+                var lb = UiKit.CreateText("Lb", card.transform, txt, 36f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(lb.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 18f), new Vector2(0, 52f));
             }
-            AddBonus(LudoArtFactory.GetNoAdsSprite(), "BONUS: 3 Days No Ads");
-            AddBonus(LudoArtFactory.GetCoinStackSprite(), "BONUS: 6,000 Coins");
+            AddBonus(LudoArtFactory.GetNoAdsSprite(), "3 Days");
+            AddBonus(LudoArtFactory.GetCoinStackSprite(), "6000");
 
-            _diwaliTimerText = UiKit.CreateText("DiwaliTimer", frame.transform, "24h : 30m : 10s", 32f, Palette.GoldBright);
-            UiKit.SetAnchor(_diwaliTimerText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 44f), new Vector2(0, 52f));
-
-            var cta = UiKit.CreateGlossyButton("BuyDiwaliBtn", box, "CLAIM BUNDLE  $0.99", "gold", 38f, () =>
+            // Golden $0.99 Button with circular SPECIAL OFFER badge + Timer underneath
+            var cta = UiKit.CreateGlossyButton("BuyDiwaliBtn", box, "$0.99", "gold", 48f, () =>
             {
                 _app.State.UnlockAndEquipToken("lantern");
                 _app.State.UnlockAndEquipToken("diya");
@@ -484,135 +648,179 @@ namespace LudoVibe
                 _app.GrantCoins(6000, null);
                 OpenCongrats("DIWALI SPECIAL!", "DIWALI SET + 6,000", false);
             });
-            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 18f), new Vector2(660f, 130f));
+            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 84f), new Vector2(560f, 126f));
+
+            var spBadge = UiKit.CreateCircularBadge("SpecialOfferBadge", cta.transform, "SPECIAL\nOFFER", 98f, true, 16f);
+            UiKit.SetAnchor(spBadge.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(6f, -6f), new Vector2(98f, 98f));
+
+            _diwaliTimerText = UiKit.CreateText("DiwaliTimer", box, "24h : 30m : 10s", 32f, Palette.Hex("#FFE48A"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(_diwaliTimerText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 14f), new Vector2(0, 50f));
         }
 
-        // ==================== 5. RENEW NO ADS ====================
+        // ==================== 5. RENEW NO ADS (exact 06_part1.png right — Retro TV + Brown Wood Card!) ====================
         public void OpenRenewNoAds()
         {
-            var box = PrepareModalBox(ModalId.RenewNoAds, 920f, 1080f, true);
-            var card = UiKit.CreatePanel("RenewCard", box, "navy", false);
-            UiKit.StretchFill(card.rectTransform, 0f, 0f, 160f, 160f);
-            card.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.RenewNoAds, 920f, 1240f);
 
+            // Warm Brown Wood Card (exact .renew-card)
+            var card = UiKit.CreatePanel("RenewCard", box, "wood", false);
+            UiKit.StretchFill(card.rectTransform, 0f, 0f, 260f, 174f);
+
+            // Retro Yellow/Blue TV perched atop the folded ribbon
             var tv = UiKit.CreateImage("RetroTV", box, LudoArtFactory.GetRetroTvSprite(), Color.white);
-            UiKit.SetAnchor(tv.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, 16f), new Vector2(260f, 192f));
+            UiKit.SetAnchor(tv.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -4f), new Vector2(340f, 250f));
+            tv.preserveAspect = true;
 
-            var ribbon = UiKit.CreateRedRibbon("RenewRibbon", box, "RENEW NO AD!", 760f, 96f, 42f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -180f), new Vector2(760f, 96f));
+            // Folded Red Ribbon
+            var ribbon = UiKit.CreateRedRibbon("RenewRibbon", box, "RENEW NO AD!", 840f, 134f, 48f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -242f), new Vector2(840f, 134f));
 
-            var headline = UiKit.CreateText("Headline", card.transform, "AD FREE DAYS ARE ALMOST OVER!\n<size=46><color=#FFE629>SAVE 50% TODAY</color></size>", 30f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(headline.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -92f), new Vector2(-40f, 118f));
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-10f, -250f));
 
+            var sub1 = UiKit.CreateText("Sub1", card.transform, "AD FREE DAYS ARE ALMOST OVER!", 28f, Palette.Hex("#FFD599"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(sub1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -74f), new Vector2(-40f, 44f));
+            var sub2 = UiKit.CreateText("Sub2", card.transform, "1 DAY LEFT!", 48f, Palette.GoldBright, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(sub2.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -120f), new Vector2(-40f, 64f));
+
+            // Side-by-Side Comparison: CURRENT (blue-gray) vs EXTEND! (glowing orange + SAVE 50%)
             var comp = UiKit.CreateRect("Compare", card.transform);
-            UiKit.SetAnchor(comp, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -72f), new Vector2(820f, 410f));
-            var hlg = comp.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            hlg.spacing = 24f; hlg.childControlWidth = true; hlg.childControlHeight = true; hlg.childForceExpandWidth = true; hlg.childForceExpandHeight = true;
+            UiKit.SetAnchor(comp, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 42f), new Vector2(836f, 510f));
 
-            void Side(string style, string top, string mid, string sub)
-            {
-                var p = UiKit.CreatePanel(top, comp, style, false);
-                var t1 = UiKit.CreateText("T1", p.transform, top, 30f, Palette.TextLight);
-                UiKit.SetAnchor(t1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -18f), new Vector2(0, 48f));
-                var ic = UiKit.CreateImage("Ic", p.transform, LudoArtFactory.GetNoAdsSprite(), style == "silver" ? Palette.SilverMid : Color.white);
-                UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(146f, 146f));
-                var t2 = UiKit.CreateText("T2", p.transform, mid + "\n<size=24>" + sub + "</size>", 38f, Palette.TextLight);
-                UiKit.SetAnchor(t2.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 20f), new Vector2(0, 96f));
-            }
-            Side("silver", "CURRENT", "1 DAY LEFT", "Standard Plan");
-            Side("orange", "EXTEND!", "+5 DAYS", "50% OFF — $0.21");
+            var left = UiKit.CreatePanel("CurrentCard", comp, "renew_left", false);
+            UiKit.SetAnchor(left.rectTransform, new Vector2(0, 0), new Vector2(0.47f, 1), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(0f, -24f));
+            var lt1 = UiKit.CreateText("T1", left.transform, "CURRENT", 28f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(lt1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -24f), new Vector2(0, 44f));
+            var lic = UiKit.CreateImage("Ic", left.transform, LudoArtFactory.GetNoAdsSprite(), new Color(0.75f, 0.78f, 0.84f, 0.9f));
+            UiKit.SetAnchor(lic.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(144f, 144f));
+            var lt2 = UiKit.CreateText("T2", left.transform, "5 DAYS\n<size=22>ENDING IN 1 DAY</size>", 38f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(lt2.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 26f), new Vector2(-12f, 104f));
 
-            var cta = UiKit.CreateGlossyButton("RenewCta", box, "EXTEND 5 DAYS  $0.21", "green", 38f, () =>
-                _app.BuyPack("Renew No Ads", 0, 5, "5 DAYS NO ADS"));
-            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 16f), new Vector2(640f, 124f));
+            var right = UiKit.CreatePanel("ExtendCard", comp, "renew_right", false);
+            UiKit.SetAnchor(right.rectTransform, new Vector2(0.50f, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            var rt1 = UiKit.CreateText("T1", right.transform, "EXTEND!", 34f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(rt1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -24f), new Vector2(0, 48f));
+            var ric = UiKit.CreateImage("Ic", right.transform, LudoArtFactory.GetNoAdsSprite(), Color.white);
+            UiKit.SetAnchor(ric.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(154f, 154f));
+            var rt2 = UiKit.CreateText("T2", right.transform, "5 DAYS\n<size=28><color=#FFE8C2><s>$1.21</s></color>  $0.21</size>", 42f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(rt2.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 26f), new Vector2(-12f, 108f));
+
+            var save50 = UiKit.CreateCircularBadge("Save50", right.transform, "SAVE\n50%", 94f, true, 19f);
+            UiKit.SetAnchor(save50.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-8f, -4f), new Vector2(94f, 94f));
+
+            // Green two-line CTA ($0.21 / strikethrough $1.21)
+            var cta = UiKit.CreateGlossyButton("RenewCta", box, string.Empty, "green", 38f, () =>
+                _app.BuyPack("Renew No Ads", 0, 5, "5 DAYS"));
+            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 18f), new Vector2(540f, 130f));
+            var p1 = UiKit.CreateText("P1", cta.transform, "$0.21", 50f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(p1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -12f), new Vector2(0, 62f));
+            var p2 = UiKit.CreateText("P2", cta.transform, "<s>$1.21</s>", 26f, new Color(1, 1, 1, 0.85f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(p2.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16f), new Vector2(0, 36f));
         }
 
-        // ==================== 6. FACEBOOK GROUP ====================
+        // ==================== 6. FACEBOOK GROUP (exact 06_part2.png left) ====================
         public void OpenFacebookGroup()
         {
-            var box = PrepareModalBox(ModalId.FacebookGroup, 880f, 940f, true);
-            var card = UiKit.CreatePanel("FBCard", box, "blue", false);
-            UiKit.StretchFill(card.rectTransform, 0f, 0f, 0f, 170f);
-            card.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.FacebookGroup, 900f, 1020f);
 
-            var ic = UiKit.CreateImage("CoinStack", card.transform, LudoArtFactory.GetCoinStackSprite(), Color.white);
-            UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.72f), new Vector2(0.5f, 0.72f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(220f, 220f));
+            var card = UiKit.CreatePanel("FBCard", box, "fb_card", false);
+            UiKit.StretchFill(card.rectTransform, 0f, 0f, 0f, 178f);
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -12f));
 
-            var msg = UiKit.CreateText("FBMsg", card.transform, "<color=#FFE629>JOIN</color>\nLUDO VIBE COMMUNITY\n<color=#FFE629>GET +500 COINS!</color>", 48f, Palette.TextLight);
-            UiKit.SetAnchor(msg.rectTransform, new Vector2(0, 0.20f), new Vector2(1, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-48f, 0f));
+            var hero = UiKit.CreateImage("FBHero", card.transform, LudoArtFactory.GetFbHeroSprite(), Color.white);
+            UiKit.SetAnchor(hero.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -42f), new Vector2(460f, 280f));
+            hero.preserveAspect = true;
 
-            var sub = UiKit.CreateText("FBSub", card.transform, "Connect with players & receive free community gifts!", 26f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(sub.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 34f), new Vector2(-40f, 52f));
+            var msg = UiKit.CreateText("FBMsg", card.transform, "<color=#FFE44D>JOIN</color>\nFACEBOOK GROUP\n<color=#FFE44D>GET 500 COINS!</color>", 54f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(msg.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 128f), new Vector2(-48f, 254f));
 
-            var btn = UiKit.CreateGlossyButton("FBJoinBtn", box, _app.State.Data.FbClaimed ? "ALREADY JOINED" : "JOIN & CLAIM +500", "gold", 36f, () =>
+            var sub = UiKit.CreateText("FBSub", card.transform, "BECOME MEMBER OF OUR LUDO VIBE COMMUNITY!", 25f, new Color(1f, 1f, 1f, 0.92f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(sub.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 44f), new Vector2(-40f, 50f));
+
+            // Glossy Blue "f JOIN ON Facebook" button
+            var btn = UiKit.CreateGlossyButton("FBJoinBtn", box, string.Empty, "blue", 36f, () =>
             {
-                if (_app.State.Data.FbClaimed) { _app.ShowToast("Already claimed FB Group bonus!"); Close(); return; }
+                if (_app.State.Data.FbClaimed) { _app.ShowToast("Already joined Ludo Vibe Community!"); Close(); return; }
                 _app.State.Data.FbClaimed = true;
                 _app.GrantCoins(500, null);
                 OpenCongrats("WELCOME TO COMMUNITY", "+500 COINS", false);
             });
-            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 16f), new Vector2(640f, 128f));
+            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 16f), new Vector2(620f, 130f));
+
+            var fCircle = UiKit.CreateImage("FCircle", btn.transform, LudoArtFactory.GetCircleSprite(), Color.white);
+            UiKit.SetAnchor(fCircle.rectTransform, new Vector2(0, 0.52f), new Vector2(0, 0.52f), new Vector2(0, 0.5f), new Vector2(56f, 0f), new Vector2(64f, 64f));
+            var fTxt = UiKit.CreateText("F", fCircle.transform, "f", 46f, Palette.PrimaryBlue, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.StretchFill(fTxt.rectTransform, 0, 0, 2, 0);
+
+            var joinTxt = UiKit.CreateText("JoinTxt", btn.transform, _app.State.Data.FbClaimed ? "ALREADY JOINED" : "JOIN ON Facebook", 38f, Color.white, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(joinTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(72f, 4f), new Vector2(-148f, -12f));
         }
 
-        // ==================== 7. SPECIAL 50K COIN OFFER ====================
+        // ==================== 7. SPECIAL 50K COIN OFFER (exact 06_part2.png right) ====================
         public void OpenCoinOffer()
         {
-            var box = PrepareModalBox(ModalId.CoinOffer, 900f, 1020f, true);
-            var card = UiKit.CreatePanel("ChestCard", box, "purple", false);
-            UiKit.StretchFill(card.rectTransform, 0f, 0f, 52f, 168f);
-            card.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.CoinOffer, 900f, 1120f);
 
-            var ribbon = UiKit.CreateRedRibbon("OfferRibbon", box, "SPECIAL COIN OFFER", 740f, 92f, 36f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -48f), new Vector2(740f, 92f));
+            var card = UiKit.CreatePanel("ChestCard", box, "chest_card", false);
+            UiKit.StretchFill(card.rectTransform, 0f, 0f, 76f, 184f);
 
-            var amt = UiKit.CreateText("ChestAmt", card.transform, "50,000 COINS", 64f, Palette.GoldBright);
-            UiKit.SetAnchor(amt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -96f), new Vector2(0, 88f));
+            var ribbon = UiKit.CreateRedRibbon("OfferRibbon", box, "SPECIAL COIN OFFER", 800f, 128f, 38f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -68f), new Vector2(800f, 128f));
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-10f, -72f));
+
+            var amt = UiKit.CreateText("ChestAmt", card.transform, "50,000 COINS", 72f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(amt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -86f), new Vector2(0, 96f));
 
             var chest = UiKit.CreateImage("ChestHero", card.transform, LudoArtFactory.GetTreasureChestSprite(), Color.white);
-            UiKit.SetAnchor(chest.rectTransform, new Vector2(0.5f, 0.42f), new Vector2(0.5f, 0.42f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(440f, 440f));
+            UiKit.SetAnchor(chest.rectTransform, new Vector2(0.5f, 0.40f), new Vector2(0.5f, 0.40f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 460f));
+            chest.preserveAspect = true;
 
-            var btn = UiKit.CreateGlossyButton("BuyChestBtn", box, "SAVE 54%  —  $0.21", "green", 38f, () =>
+            var btn = UiKit.CreateGlossyButton("BuyChestBtn", box, string.Empty, "green", 38f, () =>
                 _app.BuyPack("50,000 Coin Chest", 50000, 0, "50,000 COINS"));
-            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 18f), new Vector2(620f, 128f));
+            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 18f), new Vector2(540f, 128f));
+            var p1 = UiKit.CreateText("P1", btn.transform, "$0.21", 50f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(p1.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -10f), new Vector2(0, 62f));
+            var p2 = UiKit.CreateText("P2", btn.transform, "<s>$1.21</s>", 25f, new Color(1, 1, 1, 0.82f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(p2.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 14f), new Vector2(0, 34f));
+
+            var save54 = UiKit.CreateCircularBadge("Save54", btn.transform, "SAVE\n54%", 94f, true, 19f);
+            UiKit.SetAnchor(save54.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(8f, -4f), new Vector2(94f, 94f));
         }
 
-        // ==================== 8. DAILY SPIN WHEEL ====================
+        // ==================== 8. DAILY SPIN WHEEL (floating cleanly on scrim — exact ludo.html!) ====================
         public void OpenDailySpin()
         {
-            var box = PrepareModalBox(ModalId.DailySpin, 920f, 1140f, true);
-            var bg = UiKit.CreatePanel("SpinPanel", box, "navy", false);
-            UiKit.StretchFill(bg.rectTransform, 0f, 0f, 48f, 0f);
-            bg.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.DailySpin, 920f, 1140f);
 
-            var ribbon = UiKit.CreateRedRibbon("SpinRibbon", box, "DAILY SPIN", 700f, 98f, 46f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -44f), new Vector2(700f, 98f));
+            var ribbon = UiKit.CreateRedRibbon("SpinRibbon", box, "DAILY SPIN", 780f, 132f, 50f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -12f), new Vector2(780f, 132f));
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -24f));
 
-            var wheelImg = UiKit.CreateImage("SpinWheel", bg.transform, LudoArtFactory.GetSpinWheelSprite(), Color.white);
+            var wheelImg = UiKit.CreateImage("SpinWheel", box, LudoArtFactory.GetSpinWheelSprite(), Color.white);
             RectTransform wheelRt = wheelImg.rectTransform;
-            UiKit.SetAnchor(wheelRt, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(660f, 660f));
+            UiKit.SetAnchor(wheelRt, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(680f, 680f));
             wheelRt.localRotation = Quaternion.Euler(0f, 0f, _wheelAngle);
 
-            // Slice Prize Labels around the wheel
             var prizes = GameCatalog.SpinWheelPrizes;
             float step = 360f / prizes.Length;
             for (int i = 0; i < prizes.Length; i++)
             {
                 float deg = -i * step;
                 float rad = (90f + deg) * Mathf.Deg2Rad;
-                var lt = UiKit.CreateText($"P_{i}", wheelRt, prizes[i].Coins.ToString(), 32f, Palette.TextLight);
+                var lt = UiKit.CreateText($"P_{i}", wheelRt, prizes[i].Coins.ToString(), 36f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
                 UiKit.SetAnchor(lt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(Mathf.Cos(rad) * 204f, Mathf.Sin(rad) * 204f), new Vector2(130f, 54f));
+                    new Vector2(Mathf.Cos(rad) * 212f, Mathf.Sin(rad) * 212f), new Vector2(140f, 56f));
                 lt.rectTransform.localRotation = Quaternion.Euler(0f, 0f, deg);
             }
 
-            // Red Pointer at Top
-            var ptr = UiKit.CreatePanel("Pointer", bg.transform, "red", false);
-            UiKit.SetAnchor(ptr.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), new Vector2(0f, 336f), new Vector2(66f, 76f));
-            var ptrTxt = UiKit.CreateText("V", ptr.transform, "V", 36f, Palette.GoldBright);
-            UiKit.StretchFill(ptrTxt.rectTransform);
+            var hubTxt = UiKit.CreateText("HubSpin", wheelRt, "SPIN", 28f, Palette.Hex("#5C2200"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(hubTxt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(110f, 50f));
 
-            var spinBtn = UiKit.CreateGlossyButton("SpinGoBtn", bg.transform, "SPIN NOW!", "gold", 42f, null);
-            UiKit.SetAnchor(spinBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 44f), new Vector2(560f, 124f));
+            // Sharp Triangular Red Pointer at Top
+            var ptr = UiKit.CreateImage("Pointer", box, LudoArtFactory.GetWheelPointerSprite(), Color.white);
+            UiKit.SetAnchor(ptr.rectTransform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), new Vector2(0f, 344f), new Vector2(82f, 82f));
+
+            var spinBtn = UiKit.CreateGlossyButton("SpinGoBtn", box, "SPIN NOW!", "gold_white", 50f, null);
+            UiKit.SetAnchor(spinBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 18f), new Vector2(610f, 134f));
             spinBtn.onClick.AddListener(() =>
             {
                 if (_spinning) return;
@@ -648,13 +856,14 @@ namespace LudoVibe
             OpenCongrats("DAILY SPIN WIN!", $"+{won:N0} COINS", false);
         }
 
-        // ==================== 9. ITEM PREVIEW ====================
+        // ==================== 9. ITEM PREVIEW (exact 07_part2.png right) ====================
         public void OpenItemPreview(bool isDice, string id)
         {
-            var box = PrepareModalBox(ModalId.ItemPreview, 860f, 940f, true);
+            var box = PrepareModalBox(ModalId.ItemPreview, 860f, 960f);
+
             var card = UiKit.CreatePanel("PreviewCard", box, "cream", false);
             UiKit.StretchFill(card.rectTransform);
-            card.transform.SetAsFirstSibling();
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -12f));
 
             string itemName;
             int req;
@@ -677,8 +886,8 @@ namespace LudoVibe
             }
             int prog = _app.State.GetAdProgress(progKey);
 
-            var title = UiKit.CreateText("ItemTitle", card.transform, itemName, 54f, Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-            UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -44f), new Vector2(0, 74f));
+            var title = UiKit.CreateText("ItemTitle", card.transform, itemName, 58f, Palette.Hex("#301A08"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+            UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -48f), new Vector2(0, 74f));
 
             if (isDice)
             {
@@ -702,8 +911,8 @@ namespace LudoVibe
             }
 
             string btnStyle = equipped ? "green" : owned ? "blue" : "gold";
-            string btnTxt = equipped ? "EQUIPPED" : owned ? "EQUIP NOW" : $"WATCH AD ({prog}/{req})";
-            var cta = UiKit.CreateGlossyButton("ItemCta", card.transform, btnTxt, btnStyle, 36f, () =>
+            string btnTxt = equipped ? "EQUIPPED" : owned ? "EQUIP NOW" : $"WATCH ADS ({prog}/{req})";
+            var cta = UiKit.CreateGlossyButton("ItemCta", card.transform, btnTxt, btnStyle, 38f, () =>
             {
                 if (equipped) { Close(); return; }
                 if (owned)
@@ -730,43 +939,55 @@ namespace LudoVibe
                     OpenItemPreview(isDice, id);
                 }
             });
-            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 44f), new Vector2(680f, 124f));
+            UiKit.SetAnchor(cta.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 48f), new Vector2(700f, 128f));
+
+            if (!owned)
+            {
+                var pIc = UiKit.CreateImage("Play", cta.transform, LudoArtFactory.GetPlayTriangleSprite(), Palette.WarmBrownText);
+                UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.11f, 0.54f), new Vector2(0.11f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30f, 30f));
+            }
+            else if (equipped)
+            {
+                var chk = UiKit.CreateImage("Chk", cta.transform, LudoArtFactory.GetCheckmarkSprite(), Color.white);
+                UiKit.SetAnchor(chk.rectTransform, new Vector2(0.24f, 0.54f), new Vector2(0.24f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(38f, 38f));
+            }
         }
 
-        // ==================== 10. CONGRATULATIONS ====================
+        // ==================== 10. CONGRATULATIONS (exact 07_part3.png bottom) ====================
         public void OpenCongrats(string subtitle, string rewardLabel, bool isNoAds)
         {
             SfxManager.Instance?.Play(SfxId.Win);
-            var box = PrepareModalBox(ModalId.Congrats, 920f, 1020f, false);
+            var box = PrepareModalBox(ModalId.Congrats, 940f, 1080f);
 
-            var ribbon = UiKit.CreateRedRibbon("CongratsRibbon", box, "CONGRATULATIONS!", 840f, 108f, 46f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(840f, 108f));
+            var ribbon = UiKit.CreateRedRibbon("CongratsRibbon", box, "CONGRATULATIONS!", 890f, 140f, 46f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -10f), new Vector2(890f, 140f));
 
-            var sub = UiKit.CreateText("Sub", box, subtitle, 34f, Palette.TextSoftBlue);
-            UiKit.SetAnchor(sub.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -126f), new Vector2(0, 52f));
+            var sub = UiKit.CreateText("Sub", box, subtitle, 34f, Palette.Hex("#BFD8FF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(sub.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -168f), new Vector2(0, 52f));
 
-            var rays = UiKit.CreateImage("Rays", box, LudoArtFactory.GetSunburstSprite("sun_congrats", new Color(1f, 0.9f, 0.36f, 0.34f), Color.clear, true), Color.white);
-            UiKit.SetAnchor(rays.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(540f, 540f));
+            var rays = UiKit.CreateImage("Rays", box, LudoArtFactory.GetSunburstSprite("sun_congrats", new Color(1f, 0.9f, 0.36f, 0.38f), Color.clear, true), Color.white);
+            _congratsRaysRt = rays.rectTransform;
+            UiKit.SetAnchor(_congratsRaysRt, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600f, 600f));
 
             var graphic = UiKit.CreateImage("Graphic", box, isNoAds ? LudoArtFactory.GetNoAdsSprite() : LudoArtFactory.GetCoinStackSprite(), Color.white);
-            UiKit.SetAnchor(graphic.rectTransform, new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(300f, 300f));
+            UiKit.SetAnchor(graphic.rectTransform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(330f, 330f));
 
-            var amt = UiKit.CreateText("Amount", box, rewardLabel, 60f, Palette.GoldBright);
-            UiKit.SetAnchor(amt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 194f), new Vector2(0, 86f));
+            var amt = UiKit.CreateText("Amount", box, rewardLabel, 68f, Palette.Hex("#FFE047"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(amt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 198f), new Vector2(0, 92f));
 
-            var btn = UiKit.CreateGlossyButton("CollectBtn", box, "COLLECT", "gold", 42f, () => Close());
-            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(580f, 128f));
+            var btn = UiKit.CreateGlossyButton("CollectBtn", box, "COLLECT", "gold", 46f, () => Close());
+            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(600f, 132f));
         }
 
         // ==================== 11. PLAYER PROFILE ====================
         public void OpenProfile()
         {
-            var box = PrepareModalBox(ModalId.Profile, 880f, 920f, true);
+            var box = PrepareModalBox(ModalId.Profile, 880f, 920f);
             var card = UiKit.CreatePanel("ProfileCard", box, "navy", false);
             UiKit.StretchFill(card.rectTransform);
-            card.transform.SetAsFirstSibling();
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -12f));
 
-            var title = UiKit.CreateText("Title", card.transform, "PLAYER PROFILE", 48f, Palette.TextGold);
+            var title = UiKit.CreateText("Title", card.transform, "PLAYER PROFILE", 50f, Palette.TextGold, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
             UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -34f), new Vector2(0, 68f));
 
             int selectedAvatar = _app.State.Data.AvatarIndex;
@@ -791,7 +1012,6 @@ namespace LudoVibe
                 img.preserveAspect = true;
             }
 
-            // TMP_InputField for player name
             var inputBg = UiKit.CreatePanel("NameInputBg", card.transform, "pill", true);
             UiKit.SetAnchor(inputBg.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -372f), new Vector2(760f, 108f));
             var input = inputBg.gameObject.AddComponent<TMP_InputField>();
@@ -799,42 +1019,41 @@ namespace LudoVibe
 
             var textArea = UiKit.CreateRect("TextArea", inputBg.transform);
             UiKit.StretchFill(textArea, 24f, 24f, 12f, 12f);
-            var inputTxt = UiKit.CreateText("Text", textArea, _app.State.Data.PlayerName, 36f, Palette.TextLight);
+            var inputTxt = UiKit.CreateText("Text", textArea, _app.State.Data.PlayerName, 36f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.StretchFill(inputTxt.rectTransform);
             input.textViewport = textArea;
             input.textComponent = inputTxt;
             input.text = _app.State.Data.PlayerName;
 
             var stats = UiKit.CreateText("Stats", card.transform,
-                $"WINS: <color=#FFE629>{_app.State.Data.Wins}</color>    •    MATCHES: <color=#FFE629>{_app.State.Data.Matches}</color>    •    NO ADS: <color=#23FB43>{_app.State.Data.NoAdsDays}d</color>",
-                29f, Palette.TextSoftBlue);
+                $"Wins: <color=#FFE047>{_app.State.Data.Wins}</color>    •    Matches: <color=#FFE047>{_app.State.Data.Matches}</color>    •    No Ads: <color=#23FB43>{_app.State.Data.NoAdsDays}d</color>",
+                30f, Palette.Hex("#B8DCFF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(stats.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -528f), new Vector2(-40f, 64f));
 
-            var saveBtn = UiKit.CreateGlossyButton("SaveProfileBtn", card.transform, "SAVE PROFILE", "gold", 38f, () =>
+            var saveBtn = UiKit.CreateGlossyButton("SaveProfileBtn", card.transform, "SAVE PROFILE", "gold", 40f, () =>
             {
                 _app.State.SetProfile(input.text, selectedAvatar);
                 _app.RefreshAllViews();
-                _app.ShowToast("Profile Saved!");
+                _app.ShowToast("Profile Updated!");
                 Close(true);
             });
-            UiKit.SetAnchor(saveBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 52f), new Vector2(660f, 124f));
+            UiKit.SetAnchor(saveBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 52f), new Vector2(680f, 124f));
         }
 
         // ==================== 12. SETTINGS & PAUSE ====================
         public void OpenSettings(bool inMatch)
         {
-            var box = PrepareModalBox(ModalId.Settings, 900f, inMatch ? 1240f : 1060f, true);
+            var box = PrepareModalBox(ModalId.Settings, 900f, inMatch ? 1240f : 1060f);
             var card = UiKit.CreatePanel("SettingsCard", box, "navy", false);
             UiKit.StretchFill(card.rectTransform);
-            card.transform.SetAsFirstSibling();
+            UiKit.CreateCloseButton(box, () => Close(), new Vector2(-12f, -12f));
 
-            var title = UiKit.CreateText("Title", card.transform, inMatch ? "PAUSED & SETTINGS" : "SETTINGS", 48f, Palette.TextGold);
+            var title = UiKit.CreateText("Title", card.transform, inMatch ? "PAUSED & SETTINGS" : "SETTINGS", 50f, Palette.TextGold, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
             UiKit.SetAnchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -34f), new Vector2(0, 68f));
 
-            // Sound Toggle Row
             var sfxRow = UiKit.CreatePanel("SfxToggleRow", card.transform, "pill", false);
             UiKit.SetAnchor(sfxRow.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -124f), new Vector2(800f, 104f));
-            var sfxLbl = UiKit.CreateText("Lbl", sfxRow.transform, "Master Sound", 34f, Palette.TextLight, TextAlignmentOptions.Left);
+            var sfxLbl = UiKit.CreateText("Lbl", sfxRow.transform, "Sound Effects", 34f, Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(sfxLbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0.6f, 0.5f), new Vector2(0, 0.5f), new Vector2(30f, 0f), new Vector2(0, 60f));
             bool soundOn = _app.State.Data.SoundOn;
             var sfxBtn = UiKit.CreateGlossyButton("SoundToggle", sfxRow.transform, soundOn ? "ON" : "OFF", soundOn ? "green" : "red", 32f, () =>
@@ -844,12 +1063,10 @@ namespace LudoVibe
             });
             UiKit.SetAnchor(sfxBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24f, 0f), new Vector2(180f, 76f));
 
-            // Music & SFX Volume Sliders (bound to SfxManager gain layer)
             BuildVolumeSlider(card.transform, "Music Volume", -254f, _app.State.Data.MusicVolume, v => _app.SetMusicVolume(v));
             BuildVolumeSlider(card.transform, "SFX Volume",   -362f, _app.State.Data.SfxVolume,   v => _app.SetSfxVolume(v));
 
-            // Arena Themes
-            var themeLbl = UiKit.CreateText("ThemeLbl", card.transform, "LUDO ARENA THEME", 28f, Palette.TextSoftBlue);
+            var themeLbl = UiKit.CreateText("ThemeLbl", card.transform, "LUDO ARENA THEME", 28f, Palette.Hex("#A8DAFF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(themeLbl.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -482f), new Vector2(0, 44f));
 
             var themeRow = UiKit.CreateRect("ThemeRow", card.transform);
@@ -857,18 +1074,17 @@ namespace LudoVibe
             var thlg = themeRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             thlg.spacing = 20f; thlg.childControlWidth = true; thlg.childControlHeight = true; thlg.childForceExpandWidth = true; thlg.childForceExpandHeight = true;
 
-            UiKit.CreateGlossyButton("ThemeBlue",  themeRow, "ROYAL BLUE", "blue",  27f, () => _app.SetArenaTheme(ArenaTheme.RoyalBlue));
-            UiKit.CreateGlossyButton("ThemeRed",   themeRow, "CRIMSON",    "red",   27f, () => _app.SetArenaTheme(ArenaTheme.Crimson));
-            UiKit.CreateGlossyButton("ThemeGreen", themeRow, "EMERALD",    "green", 27f, () => _app.SetArenaTheme(ArenaTheme.Emerald));
+            UiKit.CreateGlossyButton("ThemeBlue",  themeRow, "Royal Blue", "blue",  29f, () => _app.SetArenaTheme(ArenaTheme.RoyalBlue));
+            UiKit.CreateGlossyButton("ThemeRed",   themeRow, "Crimson",    "red",   29f, () => _app.SetArenaTheme(ArenaTheme.Crimson));
+            UiKit.CreateGlossyButton("ThemeGreen", themeRow, "Emerald",    "green", 29f, () => _app.SetArenaTheme(ArenaTheme.Emerald));
 
-            // Quick LiveOps Shortcuts
             var shortRow = UiKit.CreateRect("ShortcutsRow", card.transform);
             UiKit.SetAnchor(shortRow, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -680f), new Vector2(800f, 104f));
             var shlg = shortRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             shlg.spacing = 22f; shlg.childControlWidth = true; shlg.childControlHeight = true; shlg.childForceExpandWidth = true; shlg.childForceExpandHeight = true;
 
-            UiKit.CreateGlossyButton("GoDaily",  shortRow, "DAILY REWARDS",  "orange", 28f, OpenDailyRewards);
-            UiKit.CreateGlossyButton("GoDiwali", shortRow, "DIWALI SPECIAL", "purple", 28f, OpenDiwaliSpecial);
+            UiKit.CreateGlossyButton("GoDaily",  shortRow, "Daily Rewards",  "orange", 30f, OpenDailyRewards);
+            UiKit.CreateGlossyButton("GoDiwali", shortRow, "Diwali Special", "blue",   30f, OpenDiwaliSpecial);
 
             if (inMatch)
             {
@@ -901,7 +1117,7 @@ namespace LudoVibe
             var row = UiKit.CreatePanel($"Slider_{label}", parent, "pill", false);
             UiKit.SetAnchor(row.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, yOffset), new Vector2(800f, 88f));
 
-            var lbl = UiKit.CreateText("Lbl", row.transform, label, 28f, Palette.TextLight, TextAlignmentOptions.Left);
+            var lbl = UiKit.CreateText("Lbl", row.transform, label, 28f, Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
             UiKit.SetAnchor(lbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0.38f, 0.5f), new Vector2(0, 0.5f), new Vector2(26f, 0f), new Vector2(0, 56f));
 
             var sliderRt = UiKit.CreateRect("Slider", row.transform);
@@ -929,54 +1145,71 @@ namespace LudoVibe
             slider.onValueChanged.AddListener(v => onChanged?.Invoke(v));
         }
 
-        // ==================== 13. VICTORY PODIUM ====================
+        // ==================== 13. VICTORY PODIUM (exact wireframe 04.png right) ====================
         public void OpenVictory(GameMode mode, List<MatchRankingEntry> rankings, int humanPrize)
         {
-            _lastVictoryMode = mode;
             _lastVictoryPrize = humanPrize;
             _victoryDoubled = false;
 
-            var box = PrepareModalBox(ModalId.Victory, 920f, 1140f, false);
-            var card = UiKit.CreatePanel("VictoryCard", box, "navy", false);
-            UiKit.StretchFill(card.rectTransform, 0f, 0f, 54f, 0f);
-            card.transform.SetAsFirstSibling();
+            var box = PrepareModalBox(ModalId.Victory, 920f, 1180f);
 
             bool humanWon = rankings.Count > 0 && rankings[0].IsHuman;
-            var ribbon = UiKit.CreateRedRibbon("VictoryRibbon", box, humanWon ? "VICTORY!" : "MATCH COMPLETE", 780f, 106f, 48f);
-            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -48f), new Vector2(780f, 106f));
+            var ribbon = UiKit.CreateRedRibbon("VictoryRibbon", box, humanWon ? "VICTORY!" : "MATCH COMPLETE", 840f, 138f, 52f);
+            UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(840f, 138f));
+
+            var card = UiKit.CreatePanel("VictoryCard", box, "navy", false);
+            UiKit.SetAnchor(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -156f), new Vector2(900f, 640f));
 
             var list = UiKit.CreateRect("PodiumList", card.transform);
-            UiKit.SetAnchor(list, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0f, -108f), new Vector2(820f, 560f));
+            UiKit.StretchFill(list, 36f, 36f, 36f, 36f);
             var vlg = list.gameObject.AddComponent<UnityEngine.UI.VerticalLayoutGroup>();
-            vlg.spacing = 20f; vlg.childControlWidth = true; vlg.childControlHeight = false; vlg.childForceExpandWidth = true;
+            vlg.spacing = 22f; vlg.childControlWidth = true; vlg.childControlHeight = false; vlg.childForceExpandWidth = true;
 
             string[] ranks = { "#1", "#2", "#3", "#4" };
             for (int i = 0; i < rankings.Count; i++)
             {
                 var r = rankings[i];
                 var row = UiKit.CreatePanel($"Rank_{i}", list, i == 0 ? "orange" : "pill", false);
-                row.rectTransform.sizeDelta = new Vector2(0f, 116f);
+                row.rectTransform.sizeDelta = new Vector2(0f, 122f);
 
-                var rk = UiKit.CreateText("Rk", row.transform, ranks[Mathf.Min(i, 3)], 42f, i == 0 ? Palette.GoldBright : Palette.TextSoftBlue);
-                UiKit.SetAnchor(rk.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(22f, 0f), new Vector2(84f, 64f));
+                if (i == 0)
+                {
+                    var cr = UiKit.CreateImage("Crown", row.transform, LudoArtFactory.GetCrownSprite(), Color.white);
+                    UiKit.SetAnchor(cr.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28f, 2f), new Vector2(64f, 64f));
+                }
+                else
+                {
+                    var rk = UiKit.CreateText("Rk", row.transform, ranks[Mathf.Min(i, 3)], 42f, Palette.TextSoftBlue, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                    UiKit.SetAnchor(rk.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18f, 0f), new Vector2(84f, 64f));
+                }
 
                 var tok = UiKit.CreateImage("Tok", row.transform, LudoArtFactory.GetTokenSprite(_app.State.Data.EquippedToken, r.Color), Color.white);
                 UiKit.SetAnchor(tok.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(114f, 0f), new Vector2(68f, 68f));
                 tok.preserveAspect = true;
 
-                var nm = UiKit.CreateText("Name", row.transform, r.Name, 34f, i == 0 ? Palette.GoldSoft : Palette.TextLight, TextAlignmentOptions.Left);
-                UiKit.SetAnchor(nm.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(200f, 0f), new Vector2(-430f, 64f));
+                var nm = UiKit.CreateText("Name", row.transform, r.Name, 36f, i == 0 ? Palette.GoldSoft : Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(nm.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(202f, 0f), new Vector2(-460f, 64f));
 
-                var rw = UiKit.CreateText("Reward", row.transform, i == 0 ? $"+{r.Reward:N0}" : "—", 36f, Palette.GoldBright, TextAlignmentOptions.Right);
-                UiKit.SetAnchor(rw.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-28f, 0f), new Vector2(220f, 64f));
+                if (i == 0)
+                {
+                    var rc = UiKit.CreateImage("Coin", row.transform, LudoArtFactory.GetCoinSprite(), Color.white);
+                    UiKit.SetAnchor(rc.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-176f, 0f), new Vector2(52f, 52f));
+                    var rw = UiKit.CreateText("Reward", row.transform, $"+{r.Reward:N0}", 38f, Palette.GoldBright, TextAlignmentOptions.Right, FontStyles.Bold, TextStroke.Small);
+                    UiKit.SetAnchor(rw.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24f, 0f), new Vector2(150f, 64f));
+                }
+                else
+                {
+                    var rw = UiKit.CreateText("Reward", row.transform, "—", 36f, Palette.TextSoftBlue, TextAlignmentOptions.Right, FontStyles.Bold, TextStroke.None);
+                    UiKit.SetAnchor(rw.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-28f, 0f), new Vector2(140f, 64f));
+                }
             }
 
-            var btnRow = UiKit.CreateRect("VicBtns", card.transform);
-            UiKit.SetAnchor(btnRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 188f), new Vector2(820f, 122f));
+            var btnRow = UiKit.CreateRect("VicBtns", box);
+            UiKit.SetAnchor(btnRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 166f), new Vector2(900f, 130f));
             var bh = btnRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            bh.spacing = 24f; bh.childControlWidth = true; bh.childControlHeight = true; bh.childForceExpandWidth = true; bh.childForceExpandHeight = true;
+            bh.spacing = 28f; bh.childControlWidth = true; bh.childControlHeight = true; bh.childForceExpandWidth = true; bh.childForceExpandHeight = true;
 
-            UiKit.CreateGlossyButton("PlayAgainBtn", btnRow, "PLAY AGAIN", "blue", 34f, () =>
+            UiKit.CreateGlossyButton("PlayAgainBtn", btnRow, "PLAY AGAIN", "blue", 38f, () =>
             {
                 Close(true);
                 _app.RestartActiveMatch();
@@ -985,21 +1218,23 @@ namespace LudoVibe
             if (humanPrize > 0)
             {
                 UnityEngine.UI.Button dblBtn = null;
-                dblBtn = UiKit.CreateGlossyButton("DoubleRewardBtn", btnRow, "2X REWARD", "gold", 34f, () =>
+                dblBtn = UiKit.CreateGlossyButton("DoubleRewardBtn", btnRow, "2X REWARD", "gold", 38f, () =>
                 {
                     if (_victoryDoubled) return;
                     _victoryDoubled = true;
                     _app.GrantCoins(_lastVictoryPrize, $"2X Bonus! +{_lastVictoryPrize:N0} Extra Coins!");
                     if (dblBtn != null) dblBtn.gameObject.SetActive(false);
                 });
+                var pIc = UiKit.CreateImage("Play", dblBtn.transform, LudoArtFactory.GetPlayTriangleSprite(), Palette.WarmBrownText);
+                UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.12f, 0.54f), new Vector2(0.12f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(28f, 28f));
             }
 
-            var lobbyBtn = UiKit.CreateGlossyButton("BackLobbyBtn", card.transform, "BACK TO LOBBY", "green", 36f, () =>
+            var lobbyBtn = UiKit.CreateGlossyButton("BackLobbyBtn", box, "BACK TO LOBBY", "green", 38f, () =>
             {
                 Close(true);
                 _app.LeaveActiveMatchToLobby();
             });
-            UiKit.SetAnchor(lobbyBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 44f), new Vector2(640f, 118f));
+            UiKit.SetAnchor(lobbyBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 16f), new Vector2(660f, 118f));
         }
     }
 }

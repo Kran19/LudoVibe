@@ -5,8 +5,9 @@ using UnityEngine.UI;
 namespace LudoVibe
 {
     /// <summary>
-    /// Main Lobby Screen matching ludo.html: Top HUD, Left/Right meta buttons with countdown timers,
-    /// floating Ludo Vibe logo, 2x2 glossy mode cards, and 5-tab Bottom Nav Bar.
+    /// Main Lobby Screen matching ludo.html 1:1: Top HUD with edit pencil & gold-bordered coin pill,
+    /// Left/Right glossy blue meta buttons (Daily Spin, FB Group, Get Coin, No Ads Offer),
+    /// floating white-sticker LUDO VIBE hero logo, 2x2 glossy dome mode cards, and protruding 5-tab nav bar.
     /// </summary>
     public sealed class LobbyScreenView : MonoBehaviour
     {
@@ -25,13 +26,11 @@ namespace LudoVibe
         {
             _app = app;
 
-            // Background radial gradient + tilted tile pattern
             var (c, m, e) = Palette.LobbyGradient;
             var bg = UiKit.CreateImage("LobbyBg", parent, LudoArtFactory.GetRadialBgSprite("bg_lobby", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
             UiKit.CreatePatternBackground(parent);
 
-            // Top HUD bar
             UiKit.CreateTopBar(
                 parent,
                 showBack: false,
@@ -43,66 +42,77 @@ namespace LudoVibe
                 out _nameText,
                 out _avatarImg);
 
-            // Hero Row (Left meta buttons + Center Logo + Right meta buttons)
+            // Hero Row (Left meta buttons + Center Sticker Logo + Right meta buttons)
             var heroRow = UiKit.CreateRect("HeroRow", parent);
-            UiKit.SetAnchor(heroRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -126f), new Vector2(-36f, 430f));
+            UiKit.SetAnchor(heroRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -134f), new Vector2(-36f, 444f));
 
-            // Left Meta Column: Daily Spin + FB Group
-            BuildMetaButton(heroRow, "MetaSpin", new Vector2(0, 1), new Vector2(96, -86),
-                LudoArtFactory.GetSpinWheelSprite(), "DAILY SPIN", "!", Palette.HighlightRed, true,
+            // Left Meta Column: Daily Spin (! + timer) & FB Group (blue 'f' icon, no badge)
+            BuildMetaButton(heroRow, "MetaSpin", new Vector2(0, 1), new Vector2(98, -94),
+                LudoArtFactory.GetSpinMiniSprite(), "DAILY SPIN", "!", MetaBadgeKind.CircleWhite, true,
                 out _spinTimerText, out _spinNotifDot, () => _app.OpenModal(ModalId.DailySpin));
 
-            BuildMetaButton(heroRow, "MetaFB", new Vector2(0, 1), new Vector2(96, -304),
-                LudoArtFactory.GetCoinSprite(), "FB GROUP", "+500", Palette.PrimaryBlue, false,
+            BuildMetaButton(heroRow, "MetaFB", new Vector2(0, 1), new Vector2(98, -314),
+                LudoArtFactory.GetFbTileSprite(), "FB GROUP", null, MetaBadgeKind.None, false,
                 out _, out _, () => _app.OpenModal(ModalId.FacebookGroup));
 
-            // Right Meta Column: Get Coin (Reward Rush) + No Ads Offer
-            BuildMetaButton(heroRow, "MetaGetCoin", new Vector2(1, 1), new Vector2(-96, -86),
-                LudoArtFactory.GetCoinStackSprite(), "GET COIN", "FREE", Palette.HighlightRed, false,
+            // Right Meta Column: Get Coin (red FREE pill) & No Ads Offer (circular gold-rimmed 50% + timer)
+            BuildMetaButton(heroRow, "MetaGetCoin", new Vector2(1, 1), new Vector2(-98, -94),
+                LudoArtFactory.GetCoinStackSprite(), "GET COIN", "FREE", MetaBadgeKind.PillRed, false,
                 out _, out _, () => _app.OpenModal(ModalId.RewardRush));
 
-            BuildMetaButton(heroRow, "MetaNoAds", new Vector2(1, 1), new Vector2(-96, -304),
-                LudoArtFactory.GetNoAdsSprite(), "NO ADS OFFER", "50%", Palette.HighlightRed, true,
+            BuildMetaButton(heroRow, "MetaNoAds", new Vector2(1, 1), new Vector2(-98, -314),
+                LudoArtFactory.GetNoAdsSprite(), "NO ADS OFFER", "50%", MetaBadgeKind.CircleGold, true,
                 out _noAdsTimerText, out _, () => _app.OpenModal(ModalId.RenewNoAds));
 
-            // Center Hero Logo with crisp L-U-D-O letters + VIBE badge
+            // Center Floating White-Sticker Hero Logo (exact SVG.heroLogo proportions 480x370 -> 552x426)
             var logo = UiKit.CreateImage("HeroLogo", heroRow, LudoArtFactory.GetHeroLogoSprite(), Color.white);
             _logoRect = logo.rectTransform;
-            _logoBasePos = new Vector2(0f, -14f);
-            UiKit.SetAnchor(_logoRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), _logoBasePos, new Vector2(540f, 372f));
+            _logoBasePos = new Vector2(0f, -8f);
+            UiKit.SetAnchor(_logoRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), _logoBasePos, new Vector2(552f, 426f));
 
+            // Crisp L U D O letters inside the 4 white circles (SVG cx: 46,95,145,194 of 240; cy: 74 of 185)
             string[] letters = { "L", "U", "D", "O" };
-            Color[] lColors = { Palette.YellowMain, Palette.RedMain, Palette.BlueMain, Palette.GreenMain };
-            float[] lXs = { -164f, -56f, 56f, 164f };
+            Color[] lColors = { Palette.Hex("#FFD11A"), Palette.Hex("#FF2B3D"), Palette.Hex("#2CA3FF"), Palette.Hex("#1FD636") };
+            float[] svgXs = { 46f, 95f, 145f, 194f };
             for (int i = 0; i < 4; i++)
             {
-                var lt = UiKit.CreateText($"Logo_{letters[i]}", _logoRect, letters[i], 64f, lColors[i]);
-                UiKit.SetAnchor(lt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(lXs[i], 36f), new Vector2(96f, 96f));
+                float lx = (svgXs[i] / 240f - 0.5f) * 552f;
+                float ly = (0.5f - 74f / 185f) * 426f;
+                var lt = UiKit.CreateText($"Logo_{letters[i]}", _logoRect, letters[i], 70f, lColors[i], TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+                UiKit.SetAnchor(lt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(lx, ly), new Vector2(104f, 104f));
             }
-            var vibeTxt = UiKit.CreateText("LogoVibe", _logoRect, "VIBE", 76f, Palette.TextLight);
-            var vibeOut = vibeTxt.GetComponent<UnityEngine.UI.Outline>();
-            if (vibeOut != null) { vibeOut.effectColor = Palette.WarmBrownText; vibeOut.effectDistance = new Vector2(3.5f, -3.5f); }
-            UiKit.SetAnchor(vibeTxt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -56f), new Vector2(360f, 92f));
 
-            // 2x2 Glossy Mode Cards Grid
+            // Chunky standalone 3D golden VIBE lettering with thick warm-brown stroke (exact ludo.html!)
+            float vibeY = (0.5f - 116f / 185f) * 426f;
+            var vibeShadow = UiKit.CreateText("LogoVibeDepth", _logoRect, "VIBE", 122f, Palette.Hex("#632600"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Warm);
+            vibeShadow.overflowMode = TextOverflowModes.Overflow;
+            UiKit.SetAnchor(vibeShadow.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, vibeY - 9f), new Vector2(480f, 196f));
+
+            var vibeTxt = UiKit.CreateText("LogoVibe", _logoRect, "VIBE", 122f, Palette.Hex("#FFE43B"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Warm);
+            vibeTxt.overflowMode = TextOverflowModes.Overflow;
+            UiKit.SetAnchor(vibeTxt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, vibeY), new Vector2(480f, 196f));
+
+            // 2x2 Glossy Dome Mode Cards Grid (exact 05.png spacing & proportions)
             var gridRt = UiKit.CreateRect("ModesGrid", parent);
-            UiKit.SetAnchor(gridRt, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(0f, -144f), new Vector2(-88f, -844f));
+            UiKit.SetAnchor(gridRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -158f), new Vector2(990f, 964f));
 
             var grid = gridRt.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
             grid.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 2;
-            grid.spacing = new Vector2(30f, 30f);
-            grid.cellSize = new Vector2(476f, 446f);
+            grid.spacing = new Vector2(34f, 34f);
+            grid.cellSize = new Vector2(476f, 464f);
             grid.childAlignment = TextAnchor.MiddleCenter;
 
-            BuildModeCard(gridRt, "ModeVsAI", "vs Computer", "gold", "ai", null, () => _app.OpenSetup(GameMode.VsComputer));
-            BuildModeCard(gridRt, "ModeLocal", "Local Multiplayer", "green", "local", null, () => _app.OpenSetup(GameMode.LocalMultiplayer));
-            BuildModeCard(gridRt, "ModeSnake", "Snake Ladder", "purple", "snake", null, () => _app.OpenSetup(GameMode.SnakeLadder));
-            BuildModeCard(gridRt, "ModeOnline", "Online", "silver", "online", "Coming Soon", () => _app.ShowToast("Online Multiplayer Coming Soon! Play vs Computer or Local now."));
+            BuildModeCard(gridRt, "ModeVsAI",   "vs Computer",       "mode_ai",     "ai",     null,          () => _app.OpenSetup(GameMode.VsComputer));
+            BuildModeCard(gridRt, "ModeLocal",  "Local Multiplayer", "mode_local",  "local",  null,          () => _app.OpenSetup(GameMode.LocalMultiplayer));
+            BuildModeCard(gridRt, "ModeSnake",  "Snake Ladder",      "mode_snake",  "snake",  null,          () => _app.OpenSetup(GameMode.SnakeLadder));
+            BuildModeCard(gridRt, "ModeOnline", "Online",            "mode_online", "online", "Coming Soon", () => _app.ShowToast("Online Multiplayer Coming Soon! Play vs Computer or Local now."));
 
-            // Bottom Nav Bar
+            // Exact 5-tab Bottom Nav Bar
             UiKit.CreateBottomNavBar(parent, ScreenId.Lobby, id => _app.GoScreen(id), mId => _app.OpenModal(mId), out _adBanner);
         }
+
+        private enum MetaBadgeKind { None, CircleWhite, CircleGold, PillRed }
 
         private void BuildMetaButton(
             RectTransform parent,
@@ -112,61 +122,73 @@ namespace LudoVibe
             Sprite icon,
             string label,
             string badgeText,
-            Color badgeColor,
+            MetaBadgeKind badgeKind,
             bool hasTimer,
             out TextMeshProUGUI timerOut,
             out GameObject badgeOut,
             System.Action onClick)
         {
             var root = UiKit.CreateRect(name, parent);
-            UiKit.SetAnchor(root, anchorCorner, anchorCorner, new Vector2(0.5f, 0.5f), pos, new Vector2(168f, 184f));
+            UiKit.SetAnchor(root, anchorCorner, anchorCorner, new Vector2(0.5f, 0.5f), pos, new Vector2(180f, 194f));
 
             var btn = UiKit.CreateGlossyButton("TileBtn", root, string.Empty, "blue", 22f, onClick);
-            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(138f, 138f));
+            UiKit.SetAnchor(btn.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(146f, 146f));
 
             var ic = UiKit.CreateImage("Icon", btn.transform, icon, Color.white);
-            UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.56f), new Vector2(0.5f, 0.56f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(88f, 88f));
+            UiKit.SetAnchor(ic.rectTransform, new Vector2(0.5f, hasTimer ? 0.58f : 0.53f), new Vector2(0.5f, hasTimer ? 0.58f : 0.53f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(92f, 92f));
+            ic.preserveAspect = true;
 
             timerOut = null;
             if (hasTimer)
             {
-                var tBg = UiKit.CreateImage("TimerBg", btn.transform, LudoArtFactory.GetButtonSprite("pill"), Color.white, false, UnityEngine.UI.Image.Type.Sliced);
-                UiKit.SetAnchor(tBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(124f, 34f));
-                timerOut = UiKit.CreateText("TimerTxt", tBg.transform, "02:55:40", 19f, Palette.TextGold, TextAlignmentOptions.Center, FontStyles.Bold, false);
+                var tBg = UiKit.CreatePanel("TimerBg", btn.transform, "pill", false);
+                UiKit.SetAnchor(tBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 12f), new Vector2(126f, 34f));
+                timerOut = UiKit.CreateText("TimerTxt", tBg.transform, "02:55:40", 19f, Palette.Hex("#FFE96B"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
                 UiKit.StretchFill(timerOut.rectTransform);
             }
 
             badgeOut = null;
-            if (!string.IsNullOrEmpty(badgeText))
+            if (badgeKind == MetaBadgeKind.CircleWhite)
             {
-                string bStyle = badgeColor == Palette.PrimaryBlue ? "blue" : "red";
-                var bImg = UiKit.CreatePanel("Badge", btn.transform, bStyle, false);
-                float bw = badgeText.Length <= 2 ? 52f : 90f;
-                UiKit.SetAnchor(bImg.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-18f, -4f), new Vector2(bw, 44f));
-                var bTxt = UiKit.CreateText("BadgeTxt", bImg.transform, badgeText, 21f, Palette.TextLight);
-                UiKit.StretchFill(bTxt.rectTransform, 2, 2, 2, 4);
-                badgeOut = bImg.gameObject;
+                var dot = UiKit.CreateCircularBadge("BadgeDot", btn.transform, badgeText, 48f, false, 26f);
+                UiKit.SetAnchor(dot.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-10f, -6f), new Vector2(48f, 48f));
+                badgeOut = dot.gameObject;
+            }
+            else if (badgeKind == MetaBadgeKind.CircleGold)
+            {
+                var dot = UiKit.CreateCircularBadge("Badge50", btn.transform, badgeText, 64f, true, 20f);
+                UiKit.SetAnchor(dot.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-6f, -4f), new Vector2(64f, 64f));
+                badgeOut = dot.gameObject;
+            }
+            else if (badgeKind == MetaBadgeKind.PillRed)
+            {
+                var pill = UiKit.CreatePanel("BadgeFree", btn.transform, "tag_red", false);
+                UiKit.SetAnchor(pill.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-18f, -4f), new Vector2(96f, 40f));
+                var bt = UiKit.CreateText("BadgeTxt", pill.transform, badgeText, 20f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.StretchFill(bt.rectTransform, 4, 4, 2, 4);
+                badgeOut = pill.gameObject;
             }
 
-            var lbl = UiKit.CreateText("MetaLabel", root, label, 21f, Palette.TextLight);
-            UiKit.SetAnchor(lbl.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(20f, 40f));
+            var lbl = UiKit.CreateText("MetaLabel", root, label, 22f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.SetAnchor(lbl.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(24f, 42f));
         }
 
         private void BuildModeCard(RectTransform parent, string name, string title, string style, string artKey, string pillText, System.Action onClick)
         {
             var btn = UiKit.CreateGlossyButton(name, parent, string.Empty, style, 36f, onClick);
             var art = UiKit.CreateImage("Art", btn.transform, LudoArtFactory.GetModeArtSprite(artKey), Color.white);
-            UiKit.SetAnchor(art.rectTransform, new Vector2(0.5f, 0.58f), new Vector2(0.5f, 0.58f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(310f, 260f));
+            UiKit.SetAnchor(art.rectTransform, new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.59f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(336f, 284f));
+            art.preserveAspect = true;
 
-            var titleTxt = UiKit.CreateText("Title", btn.transform, title, 40f, Palette.TextLight);
-            UiKit.SetAnchor(titleTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 24f), new Vector2(-24f, 82f));
+            var titleTxt = UiKit.CreateText("Title", btn.transform, title, 42f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            UiKit.SetAnchor(titleTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 30f), new Vector2(-24f, 78f));
 
             if (!string.IsNullOrEmpty(pillText))
             {
                 var pill = UiKit.CreatePanel("ComingSoonPill", btn.transform, "blue", false);
-                UiKit.SetAnchor(pill.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18f, -18f), new Vector2(208f, 48f));
-                var pTxt = UiKit.CreateText("PillTxt", pill.transform, pillText, 22f, Palette.TextLight);
-                UiKit.StretchFill(pTxt.rectTransform, 6, 6, 2, 4);
+                UiKit.SetAnchor(pill.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18f, -18f), new Vector2(212f, 52f));
+                var pTxt = UiKit.CreateText("PillTxt", pill.transform, pillText, 23f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.StretchFill(pTxt.rectTransform, 6, 6, 2, 6);
             }
         }
 
@@ -186,7 +208,7 @@ namespace LudoVibe
         {
             if (_logoRect != null)
             {
-                float bob = Mathf.Sin(Time.unscaledTime * 1.8f) * 9f;
+                float bob = Mathf.Sin(Time.unscaledTime * 1.8f) * 10f;
                 _logoRect.anchoredPosition = _logoBasePos + new Vector2(0f, bob);
             }
         }

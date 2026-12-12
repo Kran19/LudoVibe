@@ -5,12 +5,47 @@ using UnityEngine.UI;
 
 namespace LudoVibe
 {
+    public enum TextStroke
+    {
+        None,
+        Small,
+        Medium,
+        Warm
+    }
+
     /// <summary>
-    /// Reusable uGUI + TextMeshPro creation utilities following Ludo Vibe's Art Bible palette and contrast rules.
-    /// Always uses fully qualified UnityEngine.UI types and disables raycastTarget on decorative elements.
+    /// Reusable uGUI + TextMeshPro creation utilities matching ludo.html 1:1:
+    /// rounded Fredoka-style SDF typography with smooth SDF strokes, folded red ribbons,
+    /// circular close buttons, gold-bordered coin pills, and protruding-active bottom nav bar.
     /// </summary>
     public static class UiKit
     {
+        private static TMP_FontAsset _displayFont;
+        private static Material _strokeSmMat;
+        private static Material _strokeMdMat;
+        private static Material _warmStrokeMat;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetFontCache()
+        {
+            _displayFont = null;
+            _strokeSmMat = null;
+            _strokeMdMat = null;
+            _warmStrokeMat = null;
+        }
+
+        private static void EnsureFontsLoaded()
+        {
+            if (_displayFont == null)
+                _displayFont = Resources.Load<TMP_FontAsset>("Fonts/LudoDisplay SDF");
+            if (_strokeSmMat == null)
+                _strokeSmMat = Resources.Load<Material>("Fonts/LudoDisplay_StrokeSM");
+            if (_strokeMdMat == null)
+                _strokeMdMat = Resources.Load<Material>("Fonts/LudoDisplay_StrokeMD");
+            if (_warmStrokeMat == null)
+                _warmStrokeMat = Resources.Load<Material>("Fonts/LudoDisplay_WarmStroke");
+        }
+
         public static RectTransform CreateRect(string name, Transform parent)
         {
             var go = new GameObject(name, typeof(RectTransform));
@@ -38,7 +73,13 @@ namespace LudoVibe
             return rt;
         }
 
-        public static UnityEngine.UI.Image CreateImage(string name, Transform parent, Sprite sprite, Color color, bool raycast = false, UnityEngine.UI.Image.Type imgType = UnityEngine.UI.Image.Type.Simple)
+        public static UnityEngine.UI.Image CreateImage(
+            string name,
+            Transform parent,
+            Sprite sprite,
+            Color color,
+            bool raycast = false,
+            UnityEngine.UI.Image.Type imgType = UnityEngine.UI.Image.Type.Simple)
         {
             var rt = CreateRect(name, parent);
             var img = rt.gameObject.AddComponent<UnityEngine.UI.Image>();
@@ -65,8 +106,33 @@ namespace LudoVibe
             FontStyles style = FontStyles.Bold,
             bool addOutline = true)
         {
+            return CreateText(name, parent, text, fontSize, color, align, style, addOutline ? TextStroke.Small : TextStroke.None);
+        }
+
+        public static TextMeshProUGUI CreateText(
+            string name,
+            Transform parent,
+            string text,
+            float fontSize,
+            Color color,
+            TextAlignmentOptions align,
+            FontStyles style,
+            TextStroke stroke)
+        {
+            EnsureFontsLoaded();
             var rt = CreateRect(name, parent);
             var tmp = rt.gameObject.AddComponent<TextMeshProUGUI>();
+            if (_displayFont != null)
+            {
+                tmp.font = _displayFont;
+                tmp.fontSharedMaterial = stroke switch
+                {
+                    TextStroke.Small  => _strokeSmMat ?? _displayFont.material,
+                    TextStroke.Medium => _strokeMdMat ?? _displayFont.material,
+                    TextStroke.Warm   => _warmStrokeMat ?? _displayFont.material,
+                    _                 => _displayFont.material
+                };
+            }
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.color = color;
@@ -75,13 +141,6 @@ namespace LudoVibe
             tmp.raycastTarget = false;
             tmp.textWrappingMode = TextWrappingModes.Normal;
             tmp.overflowMode = TextOverflowModes.Truncate;
-
-            if (addOutline)
-            {
-                var outline = rt.gameObject.AddComponent<UnityEngine.UI.Outline>();
-                outline.effectColor = new Color(Palette.TextOutline.r, Palette.TextOutline.g, Palette.TextOutline.b, 0.78f);
-                outline.effectDistance = new Vector2(1.8f, -1.8f);
-            }
             return tmp;
         }
 
@@ -101,16 +160,19 @@ namespace LudoVibe
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1.06f, 1.06f, 1.06f, 1f);
             colors.pressedColor = new Color(0.90f, 0.90f, 0.90f, 1f);
-            colors.disabledColor = new Color(0.65f, 0.65f, 0.65f, 0.75f);
+            colors.disabledColor = new Color(0.68f, 0.68f, 0.68f, 0.78f);
             colors.fadeDuration = 0.08f;
             btn.colors = colors;
             img.gameObject.AddComponent<UiButtonJuice>();
 
             if (!string.IsNullOrEmpty(label))
             {
-                Color tc = textColor ?? (style == "gold" ? Palette.WarmBrownText : Palette.TextLight);
-                var tmp = CreateText("Label", img.transform, label, fontSize, tc, TextAlignmentOptions.Center, FontStyles.Bold, style != "gold");
-                StretchFill(tmp.rectTransform, 10f, 10f, 4f, 8f);
+                bool isWarmGold = style == "gold";
+                bool isGoldWhite = style == "gold_white";
+                Color tc = textColor ?? (isWarmGold ? Palette.WarmBrownText : Palette.TextLight);
+                TextStroke st = isGoldWhite ? TextStroke.Warm : (isWarmGold ? TextStroke.None : TextStroke.Small);
+                var tmp = CreateText("Label", img.transform, label, fontSize, tc, TextAlignmentOptions.Center, FontStyles.Bold, st);
+                StretchFill(tmp.rectTransform, 12f, 12f, 4f, 10f);
             }
 
             btn.onClick.AddListener(() =>
@@ -121,10 +183,41 @@ namespace LudoVibe
             return btn;
         }
 
+        public static UnityEngine.UI.Button CreateCloseButton(Transform parent, Action onClick, Vector2 offsetFromTopRight)
+        {
+            var img = CreateImage("CloseX", parent, LudoArtFactory.GetCloseCircleSprite(), Color.white, true);
+            SetAnchor(img.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), offsetFromTopRight, new Vector2(82f, 82f));
+            var btn = img.gameObject.AddComponent<UnityEngine.UI.Button>();
+            btn.targetGraphic = img;
+            img.gameObject.AddComponent<UiButtonJuice>();
+            btn.onClick.AddListener(() =>
+            {
+                SfxManager.Instance?.Play(SfxId.Click);
+                onClick?.Invoke();
+            });
+            return btn;
+        }
+
+        public static UnityEngine.UI.Image CreateCircularBadge(
+            string name,
+            Transform parent,
+            string text,
+            float size,
+            bool goldRim,
+            float fontSize)
+        {
+            var img = CreateImage(name, parent, LudoArtFactory.GetBadgeCircleSprite(goldRim), Color.white);
+            img.rectTransform.sizeDelta = new Vector2(size, size);
+            var txt = CreateText("Txt", img.transform, text, fontSize, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            txt.lineSpacing = -12f;
+            StretchFill(txt.rectTransform, 4f, 4f, 4f, 6f);
+            return img;
+        }
+
         public static UnityEngine.UI.RawImage CreatePatternBackground(Transform parent)
         {
             var rt = CreateRect("TilePattern", parent);
-            StretchFill(rt, -220f, -220f, -220f, -220f);
+            StretchFill(rt, -260f, -260f, -260f, -260f);
             rt.localRotation = Quaternion.Euler(0f, 0f, -28f);
             var raw = rt.gameObject.AddComponent<UnityEngine.UI.RawImage>();
             raw.texture = LudoArtFactory.GetTilePatternTexture();
@@ -165,12 +258,12 @@ namespace LudoVibe
             return (scroll, content);
         }
 
-        public static RectTransform CreateRedRibbon(string name, Transform parent, string title, float width = 760f, float height = 96f, float fontSize = 42f)
+        public static RectTransform CreateRedRibbon(string name, Transform parent, string title, float width = 840f, float height = 132f, float fontSize = 44f)
         {
-            var img = CreatePanel(name, parent, "ribbon", false);
+            var img = CreateImage(name, parent, LudoArtFactory.GetFoldedRibbonSprite(), Color.white);
             img.rectTransform.sizeDelta = new Vector2(width, height);
-            var tmp = CreateText("Title", img.transform, title, fontSize, Palette.TextLight);
-            StretchFill(tmp.rectTransform, 18f, 18f, 6f, 12f);
+            var tmp = CreateText("Title", img.transform, title, fontSize, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Medium);
+            StretchFill(tmp.rectTransform, 88f, 88f, 12f, 22f);
             return img.rectTransform;
         }
 
@@ -186,7 +279,7 @@ namespace LudoVibe
             out UnityEngine.UI.Image avatarImage)
         {
             var bar = CreateRect("TopBar", parent);
-            SetAnchor(bar, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -14f), new Vector2(-36f, 96f));
+            SetAnchor(bar, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -18f), new Vector2(-48f, 96f));
 
             nameText = null;
             avatarImage = null;
@@ -201,7 +294,7 @@ namespace LudoVibe
             else
             {
                 var pill = CreatePanel("ProfilePill", bar, "pill", true);
-                SetAnchor(pill.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(420f, 84f));
+                SetAnchor(pill.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(448f, 84f));
                 var pillBtn = pill.gameObject.AddComponent<UnityEngine.UI.Button>();
                 pillBtn.targetGraphic = pill;
                 pill.gameObject.AddComponent<UiButtonJuice>();
@@ -212,18 +305,25 @@ namespace LudoVibe
                 });
 
                 var avFrame = CreatePanel("AvatarBox", pill.transform, "blue", false);
-                SetAnchor(avFrame.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8f, 0f), new Vector2(70f, 70f));
+                SetAnchor(avFrame.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8f, 0f), new Vector2(72f, 72f));
                 avatarImage = CreateImage("AvatarImg", avFrame.transform, LudoArtFactory.GetAvatarSprite(0, false), Color.white);
-                StretchFill(avatarImage.rectTransform, 6f, 6f, 6f, 6f);
+                StretchFill(avatarImage.rectTransform, 6f, 6f, 6f, 8f);
 
-                nameText = CreateText("PlayerName", pill.transform, "SUPER PLAYER", 26f, Palette.TextLight, TextAlignmentOptions.Left);
-                SetAnchor(nameText.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(92f, 0f), new Vector2(-110f, 60f));
+                nameText = CreateText("PlayerName", pill.transform, "SUPER PLAYER", 26f, Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+                SetAnchor(nameText.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(92f, 0f), new Vector2(-148f, 58f));
+
+                var editIc = CreateImage("EditPencil", pill.transform, LudoArtFactory.GetEditPencilSprite(), Color.white);
+                SetAnchor(editIc.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-18f, 0f), new Vector2(34f, 34f));
             }
 
-            // Right coin pill
-            float coinOffsetX = onSettingsClick != null ? -104f : 0f;
-            var coinPill = CreatePanel("CoinPill", bar, "pill", true);
-            SetAnchor(coinPill.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(coinOffsetX, 0f), new Vector2(280f, 78f));
+            // Coin Pill: centered on gameplay bars (showBack && onSettingsClick != null), right-aligned otherwise
+            bool centerCoins = showBack && onSettingsClick != null;
+            var coinPill = CreatePanel("CoinPill", bar, "coin_pill", true);
+            if (centerCoins)
+                SetAnchor(coinPill.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(304f, 80f));
+            else
+                SetAnchor(coinPill.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(onSettingsClick != null ? -108f : 0f, 0f), new Vector2(304f, 80f));
+
             var coinBtn = coinPill.gameObject.AddComponent<UnityEngine.UI.Button>();
             coinBtn.targetGraphic = coinPill;
             coinPill.gameObject.AddComponent<UiButtonJuice>();
@@ -234,85 +334,134 @@ namespace LudoVibe
             });
 
             var coinIc = CreateImage("CoinIcon", coinPill.transform, LudoArtFactory.GetCoinSprite(), Color.white);
-            SetAnchor(coinIc.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10f, 0f), new Vector2(56f, 56f));
+            SetAnchor(coinIc.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12f, 0f), new Vector2(58f, 58f));
 
-            coinText = CreateText("CoinValue", coinPill.transform, "5,000", 30f, Palette.TextLight, TextAlignmentOptions.Center);
-            SetAnchor(coinText.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-6f, 0f), new Vector2(-132f, 58f));
+            coinText = CreateText("CoinValue", coinPill.transform, "5,000", 33f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            SetAnchor(coinText.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-2f, 0f), new Vector2(-148f, 58f));
 
-            var plusBox = CreatePanel("PlusBox", coinPill.transform, "gold", false);
-            SetAnchor(plusBox.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8f, 0f), new Vector2(58f, 58f));
-            var plusTxt = CreateText("Plus", plusBox.transform, "+", 38f, Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-            StretchFill(plusTxt.rectTransform, 0, 0, 0, 4);
+            var plusBox = CreatePanel("PlusBox", coinPill.transform, "gold_white", false);
+            SetAnchor(plusBox.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-9f, 0f), new Vector2(62f, 62f));
+            var plusTxt = CreateText("Plus", plusBox.transform, "+", 40f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Warm);
+            StretchFill(plusTxt.rectTransform, 0, 0, 0, 6);
 
             if (onSettingsClick != null)
             {
-                var gearBtn = CreateGlossyButton("SettingsButton", bar, string.Empty, "blue", 28f, onSettingsClick);
-                SetAnchor(gearBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(88f, 88f));
-                var gearIc = CreateImage("GearIcon", gearBtn.transform, LudoArtFactory.GetGearSprite(), Color.white);
-                SetAnchor(gearIc.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 2f), new Vector2(48f, 48f));
+                if (showBack)
+                {
+                    // Clean floating white gear button on gameplay screens (exact ludo.html)
+                    var gearImg = CreateImage("SettingsButton", bar, LudoArtFactory.GetGearSprite(), Color.white, true);
+                    SetAnchor(gearImg.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8f, 0f), new Vector2(66f, 66f));
+                    var gb = gearImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+                    gb.targetGraphic = gearImg;
+                    gearImg.gameObject.AddComponent<UiButtonJuice>();
+                    gb.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); onSettingsClick(); });
+                }
+                else
+                {
+                    var gearBtn = CreateGlossyButton("SettingsButton", bar, string.Empty, "blue", 28f, onSettingsClick);
+                    SetAnchor(gearBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(90f, 90f));
+                    var gearIc = CreateImage("GearIcon", gearBtn.transform, LudoArtFactory.GetGearSprite(), Color.white);
+                    SetAnchor(gearIc.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 3f), new Vector2(52f, 52f));
+                }
             }
 
             return bar;
         }
 
-        public static RectTransform CreateBottomNavBar(Transform parent, ScreenId activeScreen, Action<ScreenId> onScreen, Action<ModalId> onModal, out GameObject adBanner)
+        public static RectTransform CreateBottomNavBar(
+            Transform parent,
+            ScreenId activeScreen,
+            Action<ScreenId> onScreen,
+            Action<ModalId> onModal,
+            out GameObject adBanner)
         {
             var wrap = CreateRect("BottomNavWrap", parent);
-            SetAnchor(wrap, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0f, 232f));
+            SetAnchor(wrap, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0f, 248f));
 
-            var adBg = CreateImage("AdBanner", wrap, null, Palette.NavyPanel);
-            SetAnchor(adBg.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0f, 68f));
-            var adTxt = CreateText("AdText", adBg.transform, "BANNER AD SPACE  •  REMOVE IN SHOP", 22f, Palette.TextSoftBlue, TextAlignmentOptions.Center, FontStyles.Bold, false);
+            // Ad Banner Strip at very bottom
+            var adBg = CreateImage("AdBanner", wrap, null, Palette.Hex("#061A46"));
+            SetAnchor(adBg.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0f, 74f));
+            var adBorder = CreateImage("AdTopLine", adBg.transform, null, Palette.Hex("#48C2FF", 0.25f));
+            SetAnchor(adBorder.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0f, 2f));
+            var adTxt = CreateText("AdText", adBg.transform, "BANNER AD SPACE", 22f, Palette.Hex("#B4D4FF", 0.58f), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
             StretchFill(adTxt.rectTransform);
             adBanner = adBg.gameObject;
 
-            var topLine = CreateImage("NavBorder", wrap, null, Palette.NeonBlue);
-            SetAnchor(topLine.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 1), new Vector2(0f, 236f), new Vector2(0f, 5f));
+            // Unified Continuous Royal-Blue Bottom Nav Bar with 5 flush tabs (active tab protrudes taller in orange-gold!)
+            var navBg = CreateImage("NavBarBg", wrap, null, Palette.Hex("#0F5CD1"));
+            SetAnchor(navBg.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 74f), new Vector2(0f, 174f));
 
-            var navBar = CreateImage("NavBar", wrap, null, Palette.PrimaryBlue);
-            SetAnchor(navBar.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 68f), new Vector2(0f, 164f));
+            var topLine = CreateImage("NavTopLine", wrap, null, Palette.Hex("#5CC9FF"));
+            SetAnchor(topLine.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 244f), new Vector2(0f, 5f));
 
-            var hlg = navBar.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            hlg.spacing = 6f;
-            hlg.padding = new RectOffset(8, 8, 8, 6);
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-            hlg.childForceExpandHeight = true;
+            var tabsHost = CreateRect("NavTabs", wrap);
+            SetAnchor(tabsHost, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 74f), new Vector2(0f, 174f));
 
-            void AddTab(string id, string label, bool isActive, string badge, Color badgeCol, Action click)
+            RectTransform activeTabRt = null;
+
+            void AddTab(int index, string id, string label, bool isActive, Sprite iconSpr, string topBadgeKind, Action click)
             {
-                string style = isActive ? "orange" : "blue";
-                var btn = CreateGlossyButton($"Tab_{id}", navBar.transform, string.Empty, style, 22f, click);
-                var txt = CreateText("Label", btn.transform, label, isActive ? 25f : 21f, Palette.TextLight);
-                SetAnchor(txt.rectTransform, new Vector2(0, 0), new Vector2(1, 0.45f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+                float xMin = index * 0.2f;
+                float xMax = (index + 1) * 0.2f;
 
-                // Distinct visual icon per nav tab
-                Sprite iconSpr = id switch
-                {
-                    "Inventory" => LudoArtFactory.GetDiceSprite("white", 5),
-                    "Home"      => LudoArtFactory.GetTokenSprite("crown", PlayerColor.Yellow),
-                    "Shop"      => LudoArtFactory.GetCoinStackSprite(),
-                    "Daily"     => LudoArtFactory.GetCoinSprite(),
-                    _           => LudoArtFactory.GetTokenSprite("diya", PlayerColor.Red)
-                };
-                var ic = CreateImage("Icon", btn.transform, iconSpr, Color.white);
-                SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.68f), new Vector2(0.5f, 0.68f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(isActive ? 74f : 62f, isActive ? 74f : 62f));
+                var tabImg = CreatePanel($"Tab_{id}", tabsHost, isActive ? "nav_active" : "nav_idle", true);
+                var rt = tabImg.rectTransform;
+                rt.anchorMin = new Vector2(xMin, 0f);
+                rt.anchorMax = new Vector2(xMax, 0f);
+                rt.pivot = new Vector2(0.5f, 0f);
+                rt.anchoredPosition = Vector2.zero;
+                // Active tab pops taller (+32px above the blue bar) exactly matching ludo.html .nav-tab.active!
+                rt.sizeDelta = new Vector2(isActive ? 4f : 0f, isActive ? 204f : 170f);
 
-                if (!string.IsNullOrEmpty(badge))
+                var btn = tabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+                btn.targetGraphic = tabImg;
+                tabImg.gameObject.AddComponent<UiButtonJuice>();
+                btn.onClick.AddListener(() =>
                 {
-                    var bImg = CreatePanel("Badge", btn.transform, badgeCol == Palette.HighlightGreen ? "green" : "red", false);
-                    SetAnchor(bImg.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, 8f), new Vector2(118f, 40f));
-                    var bTxt = CreateText("BadgeTxt", bImg.transform, badge, 19f, Palette.TextLight);
-                    StretchFill(bTxt.rectTransform, 4, 4, 2, 4);
+                    SfxManager.Instance?.Play(SfxId.Click);
+                    click?.Invoke();
+                });
+
+                float iconSz = isActive ? 92f : 74f;
+                var ic = CreateImage("Icon", rt, iconSpr, Color.white);
+                SetAnchor(ic.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(iconSz, iconSz));
+                ic.preserveAspect = true;
+
+                var txt = CreateText("Label", rt, label, isActive ? 24f : 19f, isActive ? Color.white : Palette.Hex("#DDF0FF"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                SetAnchor(txt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 12f), new Vector2(-8f, 40f));
+
+                if (topBadgeKind == "NEW")
+                {
+                    var badge = CreatePanel("BadgeNew", rt, "tag_red", false);
+                    SetAnchor(badge.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, 12f), new Vector2(114f, 44f));
+                    var bt = CreateText("Txt", badge.transform, "NEW!", 21f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                    StretchFill(bt.rectTransform, 4, 4, 2, 4);
                 }
+                else if (topBadgeKind == "FREE")
+                {
+                    // Green Free pill with yellow coin dot + red '!' dot top-right (exact ludo.html)
+                    var pill = CreatePanel("BadgeFree", rt, "tag_free", false);
+                    SetAnchor(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-6f, 12f), new Vector2(118f, 44f));
+                    var dot = CreateImage("CoinDot", pill.transform, LudoArtFactory.GetCircleSprite(), Palette.GoldBright);
+                    SetAnchor(dot.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12f, 0f), new Vector2(22f, 22f));
+                    var bt = CreateText("Txt", pill.transform, "Free", 21f, Color.white, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+                    SetAnchor(bt.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(20f, 0f), new Vector2(-38f, -4f));
+
+                    var notif = CreateCircularBadge("ShopNotif", rt, "!", 42f, false, 23f);
+                    SetAnchor(notif.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-34f, -28f), new Vector2(42f, 42f));
+                }
+
+                if (isActive) activeTabRt = rt;
             }
 
-            AddTab("Daily",     "DAILY",     false,                               null,   Palette.HighlightRed,   () => onModal(ModalId.DailyRewards));
-            AddTab("Inventory", "INVENTORY", activeScreen == ScreenId.Inventory,  "NEW!", Palette.HighlightRed,   () => onScreen(ScreenId.Inventory));
-            AddTab("Home",      "HOME",      activeScreen == ScreenId.Lobby,      null,   Palette.HighlightRed,   () => onScreen(ScreenId.Lobby));
-            AddTab("Shop",      "SHOP",      activeScreen == ScreenId.Shop,       "FREE", Palette.HighlightGreen, () => onScreen(ScreenId.Shop));
-            AddTab("Events",    "DIWALI",    false,                               "HOT",  Palette.HighlightRed,   () => onModal(ModalId.DiwaliSpecial));
+            AddTab(0, "SoonLeft",  "COMING SOON", false,                               LudoArtFactory.GetNavLockSprite(), null,   () => onModal(ModalId.DailyRewards));
+            AddTab(1, "Inventory", "INVENTORY",   activeScreen == ScreenId.Inventory,  LudoArtFactory.GetNavDiceSprite(), "NEW",  () => onScreen(ScreenId.Inventory));
+            AddTab(2, "Home",      "HOME",        activeScreen == ScreenId.Lobby,      LudoArtFactory.GetNavHomeSprite(), null,   () => onScreen(ScreenId.Lobby));
+            AddTab(3, "Shop",      "SHOP",        activeScreen == ScreenId.Shop,       LudoArtFactory.GetNavShopSprite(), "FREE", () => onScreen(ScreenId.Shop));
+            AddTab(4, "SoonRight", "COMING SOON", false,                               LudoArtFactory.GetNavLockSprite(), null,   () => onModal(ModalId.DiwaliSpecial));
+
+            // Bring protruding active orange tab to front so its bright gold border overlaps neighbors cleanly
+            if (activeTabRt != null) activeTabRt.SetAsLastSibling();
 
             return wrap;
         }

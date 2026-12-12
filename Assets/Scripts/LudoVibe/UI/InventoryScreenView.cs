@@ -5,8 +5,9 @@ using UnityEngine.UI;
 namespace LudoVibe
 {
     /// <summary>
-    /// Inventory Screen with Tokens (18 skins) and Dice (5 skins) tabs, scrollable 3-column cream cards,
-    /// equipped highlights, and ad unlock progress bars.
+    /// Inventory Screen matching ludo.html 1:1: compact icon folder tabs (Red+Yellow pawns / Star dice)
+    /// flush on the royal-blue panel, 3-column cream cards with downward triangle header notches,
+    /// green equipped halo, and golden horizontal ad-unlock progress bars (0/5 ADS).
     /// </summary>
     public sealed class InventoryScreenView : MonoBehaviour
     {
@@ -15,6 +16,8 @@ namespace LudoVibe
         private GameObject _adBanner;
         private UnityEngine.UI.Image _tokensTabImg;
         private UnityEngine.UI.Image _diceTabImg;
+        private RectTransform _tokensTabRt;
+        private RectTransform _diceTabRt;
         private RectTransform _gridContent;
         private bool _showingDice;
 
@@ -39,33 +42,53 @@ namespace LudoVibe
                 out _,
                 out _);
 
-            // Category Tabs Row
+            // Compact Folder-Style Icon Tabs Row (exact ludo.html .inv-tabs-row)
             var tabsRow = UiKit.CreateRect("TabsRow", parent);
-            UiKit.SetAnchor(tabsRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -124f), new Vector2(-48f, 96f));
+            UiKit.SetAnchor(tabsRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -124f), new Vector2(-64f, 114f));
 
-            var tokBtn = UiKit.CreateGlossyButton("TabTokens", tabsRow, "TOKENS", "blue", 30f, () => SetTab(false));
-            UiKit.SetAnchor(tokBtn.GetComponent<RectTransform>(), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(240f, 86f));
-            _tokensTabImg = tokBtn.GetComponent<UnityEngine.UI.Image>();
+            // Tokens Tab: Red + Yellow pawns side-by-side
+            _tokensTabImg = UiKit.CreatePanel("TabTokens", tabsRow, "inv_tab_active", true);
+            _tokensTabRt = _tokensTabImg.rectTransform;
+            UiKit.SetAnchor(_tokensTabRt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), Vector2.zero, new Vector2(182f, 110f));
+            var tokBtn = _tokensTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            tokBtn.targetGraphic = _tokensTabImg;
+            tokBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); SetTab(false); });
 
-            var diceBtn = UiKit.CreateGlossyButton("TabDice", tabsRow, "DICE", "dark", 30f, () => SetTab(true));
-            UiKit.SetAnchor(diceBtn.GetComponent<RectTransform>(), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(258f, 0f), new Vector2(240f, 86f));
-            _diceTabImg = diceBtn.GetComponent<UnityEngine.UI.Image>();
+            var redPawn = UiKit.CreateImage("RedPawn", _tokensTabRt, LudoArtFactory.GetTokenSprite("pawn", PlayerColor.Red), Color.white);
+            UiKit.SetAnchor(redPawn.rectTransform, new Vector2(0.36f, 0.50f), new Vector2(0.36f, 0.50f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(68f, 68f));
+            redPawn.preserveAspect = true;
+            var yelPawn = UiKit.CreateImage("YelPawn", _tokensTabRt, LudoArtFactory.GetTokenSprite("pawn", PlayerColor.Yellow), Color.white);
+            UiKit.SetAnchor(yelPawn.rectTransform, new Vector2(0.66f, 0.46f), new Vector2(0.66f, 0.46f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f));
+            yelPawn.preserveAspect = true;
 
-            // Panel Container
-            var panel = UiKit.CreateImage("InvPanel", parent, null, Palette.Hex("#0F4BB5", 0.94f));
-            UiKit.StretchFill(panel.rectTransform, 0f, 0f, 224f, 232f);
-            var borderTop = UiKit.CreateImage("TopLine", panel.transform, null, Palette.NeonBlue);
+            // Dice Tab: Golden Star 5-pip die
+            _diceTabImg = UiKit.CreatePanel("TabDice", tabsRow, "inv_tab_idle", true);
+            _diceTabRt = _diceTabImg.rectTransform;
+            UiKit.SetAnchor(_diceTabRt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(196f, 0f), new Vector2(182f, 96f));
+            var diceBtn = _diceTabImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            diceBtn.targetGraphic = _diceTabImg;
+            diceBtn.onClick.AddListener(() => { SfxManager.Instance?.Play(SfxId.Click); SetTab(true); });
+
+            var starDice = UiKit.CreateImage("StarDice", _diceTabRt, LudoArtFactory.GetDiceSprite("star", 5), Color.white);
+            UiKit.SetAnchor(starDice.rectTransform, new Vector2(0.5f, 0.50f), new Vector2(0.5f, 0.50f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(66f, 66f));
+            starDice.preserveAspect = true;
+
+            // Main Royal-Blue Inventory Panel flush below tabs
+            var panel = UiKit.CreateImage("InvPanel", parent, LudoArtFactory.GetRadialBgSprite("inv_panel_bg", Palette.Hex("#1463D4"), Palette.Hex("#104EB5"), Palette.Hex("#0D3D94")), Color.white);
+            UiKit.StretchFill(panel.rectTransform, 0f, 0f, 236f, 248f);
+
+            var borderTop = UiKit.CreateImage("TopLine", panel.transform, null, Palette.Hex("#59CAFF"));
             UiKit.SetAnchor(borderTop.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0f, 5f));
 
             var (scroll, content) = UiKit.CreateVerticalScroll("InvScroll", panel.transform);
-            UiKit.StretchFill(scroll.GetComponent<RectTransform>(), 16f, 16f, 14f, 12f);
+            UiKit.StretchFill(scroll.GetComponent<RectTransform>(), 16f, 16f, 12f, 10f);
 
             var glg = content.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
             glg.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
             glg.constraintCount = 3;
-            glg.spacing = new Vector2(24f, 24f);
-            glg.padding = new RectOffset(14, 14, 16, 28);
-            glg.cellSize = new Vector2(316f, 368f);
+            glg.spacing = new Vector2(26f, 26f);
+            glg.padding = new RectOffset(14, 14, 20, 32);
+            glg.cellSize = new Vector2(314f, 386f);
             glg.childAlignment = TextAnchor.UpperCenter;
             _gridContent = content;
 
@@ -75,13 +98,16 @@ namespace LudoVibe
         public void SetTab(bool showDice)
         {
             _showingDice = showDice;
-            _tokensTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "dark" : "blue");
-            _diceTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "blue" : "dark");
+            _tokensTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_idle" : "inv_tab_active");
+            _diceTabImg.sprite = LudoArtFactory.GetButtonSprite(showDice ? "inv_tab_active" : "inv_tab_idle");
+            _tokensTabRt.sizeDelta = new Vector2(182f, showDice ? 96f : 112f);
+            _diceTabRt.sizeDelta = new Vector2(182f, showDice ? 112f : 96f);
             RebuildCards();
         }
 
         public void Refresh(GameStateManager state)
         {
+            if (state == null || state.Data == null) return;
             if (_coinText != null) _coinText.text = state.Data.Coins.ToString("N0");
             if (_adBanner != null) _adBanner.SetActive(state.Data.NoAdsDays <= 0);
             RebuildCards();
@@ -108,7 +134,7 @@ namespace LudoVibe
                             g.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
                             g.constraintCount = 2;
                             g.cellSize = new Vector2(96f, 96f);
-                            g.spacing = new Vector2(10f, 8f);
+                            g.spacing = new Vector2(12f, 8f);
                             g.childAlignment = TextAnchor.MiddleCenter;
                             PlayerColor[] cols = { PlayerColor.Red, PlayerColor.Green, PlayerColor.Blue, PlayerColor.Yellow };
                             foreach (var pc in cols)
@@ -131,7 +157,8 @@ namespace LudoVibe
                         body =>
                         {
                             var di = UiKit.CreateImage("DiceIcon", body, LudoArtFactory.GetDiceSprite(dk.Id, 6), Color.white);
-                            UiKit.SetAnchor(di.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(168f, 168f));
+                            UiKit.SetAnchor(di.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(174f, 174f));
+                            di.preserveAspect = true;
                         },
                         () => _app.OpenItemPreview(true, dk.Id));
                 }
@@ -148,43 +175,98 @@ namespace LudoVibe
             System.Action<RectTransform> buildBody,
             System.Action onClick)
         {
-            string hdrStyle = headerStyle == CardHeaderStyle.Green ? "green" : headerStyle == CardHeaderStyle.Purple ? "purple" : "orange";
+            Color hdrTop, hdrBot;
+            string footStyle;
+            if (headerStyle == CardHeaderStyle.Green)
+            {
+                hdrTop = Palette.Hex("#5CE026"); hdrBot = Palette.Hex("#2FB50E"); footStyle = "green";
+            }
+            else if (headerStyle == CardHeaderStyle.Purple)
+            {
+                hdrTop = Palette.Hex("#D95EFF"); hdrBot = Palette.Hex("#9E26EB"); footStyle = "purple";
+            }
+            else
+            {
+                hdrTop = Palette.Hex("#FFA229"); hdrBot = Palette.Hex("#F2720C"); footStyle = "orange";
+            }
 
-            var cardImg = UiKit.CreatePanel($"Card_{title}", _gridContent, "cream", true);
+            // Outer holder (shows bright green equipped halo cleanly without jagged UI.Outline!)
+            var holder = UiKit.CreateRect($"Card_{title}", _gridContent);
             if (equipped)
             {
-                var glow = cardImg.gameObject.AddComponent<UnityEngine.UI.Outline>();
-                glow.effectColor = Palette.HighlightGreen;
-                glow.effectDistance = new Vector2(5f, -5f);
+                var halo = UiKit.CreateImage("EquippedGlow", holder, LudoArtFactory.GetRoundedPanelSprite("inv_eq_glow", Palette.HighlightGreen, Palette.HighlightGreen, Palette.HighlightGreen, 22f, 0f, 0f, default, false), Color.white);
+                UiKit.StretchFill(halo.rectTransform, -7f, -7f, -7f, -7f);
             }
+
+            var cardImg = UiKit.CreatePanel("CardBg", holder, "cream", true);
+            UiKit.StretchFill(cardImg.rectTransform);
             var btn = cardImg.gameObject.AddComponent<UnityEngine.UI.Button>();
             btn.targetGraphic = cardImg;
-            cardImg.gameObject.AddComponent<UiButtonJuice>();
+            holder.gameObject.AddComponent<UiButtonJuice>();
             btn.onClick.AddListener(() =>
             {
                 SfxManager.Instance?.Play(SfxId.Click);
                 onClick?.Invoke();
             });
 
-            // Header bar
-            var hdr = UiKit.CreatePanel("Header", cardImg.transform, hdrStyle, false);
-            UiKit.SetAnchor(hdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -4f), new Vector2(-8f, 64f));
-            var hTxt = UiKit.CreateText("Name", hdr.transform, title, 24f, Palette.TextLight);
-            UiKit.StretchFill(hTxt.rectTransform, 6, 6, 4, 8);
+            // Header bar with downward triangle notch (exact ludo.html .inv-card-hdr::after!)
+            var hdrSpr = LudoArtFactory.GetTopRoundedPanelSprite($"inv_hdr_{headerStyle}", hdrTop, hdrBot, hdrTop, 14f, 0f);
+            var hdr = UiKit.CreateImage("Header", cardImg.transform, hdrSpr, Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(hdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -6f), new Vector2(-12f, 58f));
+            var hTxt = UiKit.CreateText("Name", hdr.transform, title, 25f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.StretchFill(hTxt.rectTransform, 6, 6, 2, 4);
 
-            // Body area
+            var notch = UiKit.CreateImage("Notch", hdr.transform, LudoArtFactory.GetNotchDownSprite(hdrBot), Color.white);
+            UiKit.SetAnchor(notch.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, 2f), new Vector2(30f, 15f));
+
+            // Cream body preview
             var body = UiKit.CreateRect("Body", cardImg.transform);
-            UiKit.StretchFill(body, 10f, 10f, 70f, 76f);
+            UiKit.StretchFill(body, 12f, 12f, 72f, 76f);
             buildBody?.Invoke(body);
 
-            // Footer strip
-            string footStyle = equipped ? "green" : (owned ? "blue" : hdrStyle);
-            var foot = UiKit.CreatePanel("Footer", cardImg.transform, footStyle, false);
-            UiKit.SetAnchor(foot.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 6f), new Vector2(-10f, 62f));
+            // Bottom Footer Strip
+            string actualFootStyle = equipped ? "green" : (owned ? "blue" : footStyle);
+            var foot = UiKit.CreatePanel("Footer", cardImg.transform, actualFootStyle, false);
+            UiKit.SetAnchor(foot.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 8f), new Vector2(-14f, 64f));
 
-            string footText = equipped ? "EQUIPPED" : owned ? "EQUIP" : $"WATCH {progress}/{required}";
-            var fTxt = UiKit.CreateText("FootTxt", foot.transform, footText, 23f, Palette.TextLight);
-            UiKit.StretchFill(fTxt.rectTransform, 6, 6, 4, 6);
+            if (equipped)
+            {
+                var chk = UiKit.CreateImage("Check", foot.transform, LudoArtFactory.GetCheckmarkSprite(), Color.white);
+                UiKit.SetAnchor(chk.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(34f, 2f), new Vector2(30f, 30f));
+                var fTxt = UiKit.CreateText("FootTxt", foot.transform, "EQUIPPED", 23f, Color.white, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(fTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(36f, 2f), new Vector2(-78f, -6f));
+            }
+            else if (owned)
+            {
+                var fTxt = UiKit.CreateText("FootTxt", foot.transform, "EQUIP", 25f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.StretchFill(fTxt.rectTransform, 6, 6, 2, 6);
+            }
+            else
+            {
+                // Exact ludo.html locked footer: play icon + golden horizontal progress bar (0/5 ADS)!
+                var playIc = UiKit.CreateImage("PlayIc", foot.transform, LudoArtFactory.GetPlayTriangleSprite(), Color.white);
+                UiKit.SetAnchor(playIc.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18f, 2f), new Vector2(26f, 26f));
+
+                var track = UiKit.CreateImage("ProgTrack", foot.transform,
+                    LudoArtFactory.GetRoundedPanelSprite("inv_prog_track", Palette.Hex("#381500", 0.55f), Palette.Hex("#2B1000", 0.65f), Color.clear, 12f, 0f, 0f, default, false),
+                    Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+                UiKit.SetAnchor(track.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(18f, 2f), new Vector2(-70f, 32f));
+
+                float pct = required > 0 ? Mathf.Clamp01(progress / (float)required) : 0f;
+                if (pct > 0.01f)
+                {
+                    var fill = UiKit.CreateImage("ProgFill", track.transform,
+                        LudoArtFactory.GetRoundedPanelSprite("inv_prog_fill", Palette.Hex("#FFE44D"), Palette.Hex("#FFAE00"), Color.clear, 10f, 0f, 0f, default, false),
+                        Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+                    fill.rectTransform.anchorMin = Vector2.zero;
+                    fill.rectTransform.anchorMax = new Vector2(pct, 1f);
+                    fill.rectTransform.offsetMin = Vector2.zero;
+                    fill.rectTransform.offsetMax = Vector2.zero;
+                }
+
+                var pTxt = UiKit.CreateText("ProgTxt", track.transform, $"{progress}/{required} ADS", 19f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.StretchFill(pTxt.rectTransform, 4, 4, 0, 2);
+            }
         }
     }
 }

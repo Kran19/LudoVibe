@@ -7,8 +7,9 @@ using UnityEngine.UI;
 namespace LudoVibe
 {
     /// <summary>
-    /// Interactive 10x10 Snake & Ladder gameplay screen matching ludo.html: alternating pink/cream serpentine board,
-    /// wooden ladders & cartoon snakes overlay, hopping + sliding tokens, tactile dice, and quick pawn skin bar.
+    /// Interactive 10x10 Snake & Ladder gameplay screen matching ludo.html 1:1: gold-framed rounded pink/cream board,
+    /// golden crown Finish tile 100, wooden ladders & spotted snakes overlay, tactile dice beside bottom-left avatar,
+    /// and inline quick pawn switcher pill bar.
     /// </summary>
     public sealed class SnakeBoardView : MonoBehaviour
     {
@@ -16,6 +17,7 @@ namespace LudoVibe
         private readonly SnakeLadderEngine _engine = new SnakeLadderEngine();
         private TextMeshProUGUI _coinText;
         private TextMeshProUGUI _statusPill;
+        private UnityEngine.UI.Image _diceWrapImg;
         private UnityEngine.UI.Button _diceBtn;
         private UnityEngine.UI.Image _diceFaceImg;
         private RectTransform _diceRect;
@@ -40,7 +42,6 @@ namespace LudoVibe
         {
             _app = app;
 
-            // Emerald Forest Theme Background + Tile Pattern
             var (c, m, e) = Palette.GetArenaGradient(ArenaTheme.Emerald);
             var bg = UiKit.CreateImage("SnakeBg", parent, LudoArtFactory.GetRadialBgSprite("bg_arena_Emerald", c, m, e), Color.white);
             UiKit.StretchFill(bg.rectTransform);
@@ -59,61 +60,65 @@ namespace LudoVibe
 
             // Top Row (Seat 1 TL, Status Pill Center, Seat 2 TR)
             var topRow = UiKit.CreateRect("TopAvatarsRow", parent);
-            UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -138f), new Vector2(-56f, 168f));
+            UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -152f), new Vector2(-56f, 168f));
             BuildSeat(topRow, 1, new Vector2(0, 0.5f), new Vector2(82f, 0f));
             BuildSeat(topRow, 2, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
 
-            var pillBg = UiKit.CreatePanel("StatusPill", topRow, "pill", false);
-            UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(540f, 76f));
-            _statusPill = UiKit.CreateText("StatusTxt", pillBg.transform, "Your Turn — Tap Dice!", 27f, Palette.TextGold);
+            var pillBg = UiKit.CreatePanel("StatusPill", topRow, "coin_pill", false);
+            UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(548f, 74f));
+            _statusPill = UiKit.CreateText("StatusTxt", pillBg.transform, "Your Turn — Tap Dice!", 27f, Palette.Hex("#FFE878"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
             UiKit.StretchFill(_statusPill.rectTransform, 14f, 14f, 4f, 6f);
 
-            // 10x10 Gold-Framed Snake & Ladder Board
-            var boardOuter = UiKit.CreateImage("SnakeBoardFrame", parent, null, Palette.SnakeBorderGold);
-            UiKit.SetAnchor(boardOuter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(1012f, 1012f));
+            // Gold-Framed Rounded 10x10 Snake & Ladder Board
+            var boardOuter = UiKit.CreateImage("SnakeBoardFrame", parent,
+                LudoArtFactory.GetRoundedPanelSprite("snake_board_frame", Palette.SnakeBorderGold, Palette.Hex("#E0A800"), Palette.Hex("#FFF3A1"), 22f, 3f, 0f, default, false),
+                Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(boardOuter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 32f), new Vector2(1012f, 1012f));
 
-            var boardInner = UiKit.CreateRect("SnakeBoardInner", boardOuter.transform);
-            UiKit.StretchFill(boardInner, 12f, 12f, 12f, 12f);
+            var boardClip = UiKit.CreateImage("SnakeBoardInner", boardOuter.transform, LudoArtFactory.GetRoundedMaskSprite(18f), Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.StretchFill(boardClip.rectTransform, 12f, 12f, 12f, 12f);
+            var mask = boardClip.gameObject.AddComponent<UnityEngine.UI.Mask>();
+            mask.showMaskGraphic = true;
+            RectTransform boardInner = boardClip.rectTransform;
 
             Build10x10Grid(boardInner);
 
-            // Ladders & Snakes Artwork Overlay
             var artOverlay = UiKit.CreateImage("SnakeLadderArt", boardInner, LudoArtFactory.GetSnakeBoardOverlaySprite(), Color.white);
             UiKit.StretchFill(artOverlay.rectTransform);
 
-            // Tokens Layer
-            _tokensLayer = UiKit.CreateRect("SnakeTokensLayer", boardInner);
-            UiKit.StretchFill(_tokensLayer);
+            _tokensLayer = UiKit.CreateRect("SnakeTokensLayer", boardOuter.transform);
+            UiKit.StretchFill(_tokensLayer, 12f, 12f, 12f, 12f);
 
-            // Particle Layer
-            var pfxRect = UiKit.CreateRect("SnakePfxLayer", boardInner);
-            UiKit.StretchFill(pfxRect);
+            var pfxRect = UiKit.CreateRect("SnakePfxLayer", boardOuter.transform);
+            UiKit.StretchFill(pfxRect, 12f, 12f, 12f, 12f);
             _particles = pfxRect.gameObject.AddComponent<UiParticleBurst>();
             _particles.Initialize(pfxRect, 48);
 
-            // Bottom Row (Seat 0 BL + Dice + Seat 3 BR)
+            // Bottom Row (Seat 0 BL + Dice IMMEDIATELY BESIDE IT, Seat 3 BR — exact ludo.html!)
             var botRow = UiKit.CreateRect("BottomAvatarsRow", parent);
-            UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 224f), new Vector2(-56f, 180f));
+            UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 220f), new Vector2(-56f, 176f));
             BuildSeat(botRow, 0, new Vector2(0, 0.5f), new Vector2(82f, 0f));
             BuildSeat(botRow, 3, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
 
-            var diceWrap = UiKit.CreatePanel("SnakeDiceButton", botRow, "navy", true);
-            _diceRect = diceWrap.rectTransform;
-            UiKit.SetAnchor(_diceRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(158f, 158f));
-            _diceBtn = diceWrap.gameObject.AddComponent<UnityEngine.UI.Button>();
-            _diceBtn.targetGraphic = diceWrap;
-            diceWrap.gameObject.AddComponent<UiButtonJuice>();
+            _diceWrapImg = UiKit.CreatePanel("SnakeDiceButton", botRow, "dice_slot_ready", true);
+            _diceRect = _diceWrapImg.rectTransform;
+            UiKit.SetAnchor(_diceRect, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(262f, 0f), new Vector2(148f, 148f));
+            _diceBtn = _diceWrapImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            _diceBtn.targetGraphic = _diceWrapImg;
+            _diceWrapImg.gameObject.AddComponent<UiButtonJuice>();
             _diceBtn.onClick.AddListener(OnDiceClicked);
 
-            _diceFaceImg = UiKit.CreateImage("DiceFace", diceWrap.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
-            UiKit.StretchFill(_diceFaceImg.rectTransform, 16f, 16f, 16f, 16f);
+            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
+            UiKit.StretchFill(_diceFaceImg.rectTransform, 14f, 14f, 14f, 14f);
 
-            // Quick Pawn Switcher Bar (matching ludo.html)
-            var quickBar = UiKit.CreatePanel("QuickSkinBar", parent, "pill", false);
-            UiKit.SetAnchor(quickBar.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 84f), new Vector2(540f, 102f));
+            // Inline Quick Pawn Switcher Bar (exact ludo.html .quick-pill)
+            var quickBar = UiKit.CreateImage("QuickSkinBar", parent,
+                LudoArtFactory.GetRoundedPanelSprite("quick_pill_bg", Palette.Hex("#051028", 0.66f), Palette.Hex("#040D20", 0.72f), new Color(1f, 1f, 1f, 0.22f), 22f, 2f, 0f, default, false),
+                Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(quickBar.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 76f), new Vector2(468f, 106f));
             var hlg = quickBar.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             hlg.spacing = 18f;
-            hlg.padding = new RectOffset(24, 24, 12, 12);
+            hlg.padding = new RectOffset(22, 22, 12, 12);
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
@@ -126,7 +131,7 @@ namespace LudoVibe
                 var bgImg = btn.GetComponent<UnityEngine.UI.Image>();
                 _quickSkinHighlights.Add(bgImg);
                 var ic = UiKit.CreateImage("Ic", btn.transform, LudoArtFactory.GetTokenSprite(skinId, SnakeLadderEngine.SeatColors[i]), Color.white);
-                UiKit.StretchFill(ic.rectTransform, 10f, 10f, 8f, 12f);
+                UiKit.StretchFill(ic.rectTransform, 10f, 10f, 8f, 10f);
                 ic.preserveAspect = true;
             }
         }
@@ -165,14 +170,29 @@ namespace LudoVibe
                     int num = (rowFromBot % 2 == 0) ? (rowFromBot * 10 + c + 1) : (rowFromBot * 10 + (10 - c));
                     bool isPink = (r + c) % 2 == 1;
 
-                    var border = UiKit.CreateImage($"SC_{num}", gridRt, null, Palette.Hex("#9B4141"));
-                    Color bgCol = num == 100 ? Palette.GoldBright : (num == 1 ? Palette.Hex("#FFF3E8") : (isPink ? Palette.SnakePink : Palette.SnakeCream));
+                    var border = UiKit.CreateImage($"SC_{num}", gridRt, null, Palette.Hex("#9B4141", 0.42f));
+                    Color bgCol = num == 100 ? Palette.Hex("#FFCC29") : (num == 1 ? Palette.Hex("#FFF3E8") : (isPink ? Palette.SnakePink : Palette.SnakeCream));
                     var fill = UiKit.CreateImage("Fill", border.transform, null, bgCol);
-                    UiKit.StretchFill(fill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+                    UiKit.StretchFill(fill.rectTransform, 1.4f, 1.4f, 1.4f, 1.4f);
 
-                    string txt = num == 100 ? "100\n<size=17>FINISH</size>" : (num == 1 ? "1\n<size=17>START</size>" : num.ToString());
-                    var tmp = UiKit.CreateText("Num", fill.transform, txt, num == 100 || num == 1 ? 26f : 30f, Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-                    UiKit.StretchFill(tmp.rectTransform, 2, 2, 2, 2);
+                    if (num == 100)
+                    {
+                        var crown = UiKit.CreateImage("Crown", fill.transform, LudoArtFactory.GetCrownSprite(), Color.white);
+                        UiKit.SetAnchor(crown.rectTransform, new Vector2(0.5f, 0.65f), new Vector2(0.5f, 0.65f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f, 46f));
+                        var fin = UiKit.CreateText("Fin", fill.transform, "FINISH", 19f, Palette.Hex("#6B2A00"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+                        UiKit.SetAnchor(fin.rectTransform, new Vector2(0, 0), new Vector2(1, 0.42f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+                    }
+                    else if (num == 1)
+                    {
+                        var st = UiKit.CreateText("Num", fill.transform, "1\n<size=17>START</size>", 27f, Palette.Hex("#361212"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+                        st.lineSpacing = -8f;
+                        UiKit.StretchFill(st.rectTransform, 2, 2, 2, 2);
+                    }
+                    else
+                    {
+                        var tmp = UiKit.CreateText("Num", fill.transform, num.ToString(), 31f, Palette.Hex("#361212"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.None);
+                        UiKit.StretchFill(tmp.rectTransform, 2, 2, 2, 2);
+                    }
                 }
             }
         }
@@ -225,7 +245,7 @@ namespace LudoVibe
                 img.preserveAspect = true;
                 img.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
                 img.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-                img.rectTransform.sizeDelta = new Vector2(82f, 82f);
+                img.rectTransform.sizeDelta = new Vector2(84f, 84f);
                 _playerTokens.Add(img.rectTransform);
                 _playerTokenImgs.Add(img);
             }
@@ -254,7 +274,7 @@ namespace LudoVibe
 
             string skin = _app.State.Data.EquippedToken;
             for (int i = 0; i < _quickSkinHighlights.Count; i++)
-                _quickSkinHighlights[i].sprite = LudoArtFactory.GetButtonSprite(_quickSkinIds[i] == skin ? "orange" : "dark");
+                _quickSkinHighlights[i].sprite = LudoArtFactory.GetButtonSprite(_quickSkinIds[i] == skin ? "dice_slot_ready" : "dark");
 
             if (!_engine.IsActive) return;
 
@@ -271,6 +291,9 @@ namespace LudoVibe
 
             _dicePulsing = !_engine.IsBusy && cur != null && !cur.IsBot;
             _diceBtn.interactable = _dicePulsing;
+            if (_diceWrapImg != null)
+                _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite(_dicePulsing ? "dice_slot_ready" : "dice_slot");
+
             if (cur != null)
                 _statusPill.text = cur.IsBot ? $"{cur.Name} rolling..." : $"{cur.Name}: Tap Dice! (Tile {cur.Tile})";
 
@@ -307,6 +330,7 @@ namespace LudoVibe
             _dicePulsing = false;
             _diceTumbling = true;
             _diceBtn.interactable = false;
+            if (_diceWrapImg != null) _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite("dice_slot");
             SfxManager.Instance?.Play(SfxId.Dice);
 
             string diceSkin = _app.State.Data.EquippedDice;

@@ -7,8 +7,9 @@ using UnityEngine.UI;
 namespace LudoVibe
 {
     /// <summary>
-    /// Interactive 15x15 Ludo gameplay screen with 4 home yards, live completion %, animated hopping tokens,
-    /// tumbling 3D dice, spinning turn rings, comic reaction bubbles, particle bursts, and 3 arena themes.
+    /// Interactive 15x15 Ludo gameplay screen matching ludo.html 1:1: rounded board frame, pure 4-triangle center finish,
+    /// 4 home yards with live completion %, tactile 3D dice button right beside bottom-left Red avatar,
+    /// animated hopping tokens, spinning turn rings, cartoon emoji reaction bar & comic speech bubbles, and 3 arena themes.
     /// </summary>
     public sealed class LudoBoardView : MonoBehaviour
     {
@@ -39,6 +40,7 @@ namespace LudoVibe
         private UnityEngine.UI.Image _arenaBg;
         private TextMeshProUGUI _coinText;
         private TextMeshProUGUI _statusPill;
+        private UnityEngine.UI.Image _diceWrapImg;
         private UnityEngine.UI.Button _diceBtn;
         private UnityEngine.UI.Image _diceFaceImg;
         private RectTransform _diceRect;
@@ -59,19 +61,17 @@ namespace LudoVibe
         {
             _app = app;
 
-            // Themeable Radial Arena Background + Tile Pattern
             _arenaBg = UiKit.CreateImage("ArenaBg", parent, null, Color.white);
             UiKit.StretchFill(_arenaBg.rectTransform);
             ApplyTheme(app.State.CurrentArenaTheme);
             UiKit.CreatePatternBackground(parent);
 
-            // Top HUD Bar
             UiKit.CreateTopBar(
                 parent,
                 showBack: true,
                 onBack: () => _app.OpenPauseSettings(),
                 onProfileClick: null,
-                onCoinClick: () => _app.ShowToast($"Match Pot Prize: {_engine.PotPrize:N0} Coins!"),
+                onCoinClick: () => _app.ShowToast($"Pot Prize: {_engine.PotPrize:N0} Coins!"),
                 onSettingsClick: () => _app.OpenPauseSettings(),
                 out _coinText,
                 out _,
@@ -79,46 +79,51 @@ namespace LudoVibe
 
             // Top Avatars Row (Green TL, Status Pill Center, Yellow TR)
             var topRow = UiKit.CreateRect("TopAvatarsRow", parent);
-            UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -138f), new Vector2(-56f, 168f));
+            UiKit.SetAnchor(topRow, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0f, -152f), new Vector2(-56f, 168f));
 
             var greenSeat = BuildSeat(topRow, PlayerColor.Green, new Vector2(0, 0.5f), new Vector2(82f, 0f));
             var yellowSeat = BuildSeat(topRow, PlayerColor.Yellow, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
 
-            var pillBg = UiKit.CreatePanel("StatusPill", topRow, "pill", false);
-            UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(540f, 76f));
-            _statusPill = UiKit.CreateText("StatusTxt", pillBg.transform, "Your Turn — Tap Dice!", 28f, Palette.TextGold);
-            UiKit.StretchFill(_statusPill.rectTransform, 14f, 14f, 4f, 6f);
+            var pillBg = UiKit.CreatePanel("StatusPill", topRow, "coin_pill", false);
+            UiKit.SetAnchor(pillBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(548f, 74f));
+            _statusPill = UiKit.CreateText("StatusTxt", pillBg.transform, "Your Turn — Tap Dice!", 28f, Palette.Hex("#FFE878"), TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+            UiKit.StretchFill(_statusPill.rectTransform, 16f, 16f, 4f, 6f);
 
-            // 15x15 Square Ludo Board Stage (centered cleanly)
-            var boardOuter = UiKit.CreateImage("BoardOuterFrame", parent, null, Palette.BoardBorder);
-            UiKit.SetAnchor(boardOuter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(1012f, 1012f));
+            // Rounded 15x15 Square Ludo Board Stage (exact border-radius: 16px)
+            var boardOuter = UiKit.CreateImage("BoardOuterFrame", parent,
+                LudoArtFactory.GetRoundedPanelSprite("ludo_board_frame", Palette.BoardBorder, Palette.BoardBorder, new Color(1f, 1f, 1f, 0.22f), 26f, 3f, 0f, default, false),
+                Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(boardOuter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 32f), new Vector2(1012f, 1012f));
 
-            var boardStage = UiKit.CreateRect("BoardStage", boardOuter.transform);
-            UiKit.StretchFill(boardStage, 10f, 10f, 10f, 10f);
+            // Rounded Clip Mask for crisp rounded corners on the 4 corner yards
+            var boardClip = UiKit.CreateImage("BoardStage", boardOuter.transform, LudoArtFactory.GetRoundedMaskSprite(22f), Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.StretchFill(boardClip.rectTransform, 10f, 10f, 10f, 10f);
+            var mask = boardClip.gameObject.AddComponent<UnityEngine.UI.Mask>();
+            mask.showMaskGraphic = true;
+            RectTransform boardStage = boardClip.rectTransform;
 
             Build15x15Grid(boardStage);
             BuildHomeYards(boardStage, greenSeat, yellowSeat, out var redSeatYard, out var blueSeatYard);
 
-            // Center 4-color Finish Triangles
+            // Pure 4-color Finish Triangles (no extra center circle, exact ludo.html)
             var centerFinish = UiKit.CreateImage("CenterFinish", boardStage, LudoArtFactory.GetCenterFinishSprite(), Color.white);
             centerFinish.rectTransform.anchorMin = new Vector2(0.4f, 0.4f);
             centerFinish.rectTransform.anchorMax = new Vector2(0.6f, 0.6f);
             centerFinish.rectTransform.offsetMin = Vector2.zero;
             centerFinish.rectTransform.offsetMax = Vector2.zero;
 
-            // Tokens Layer
-            _tokensLayer = UiKit.CreateRect("TokensLayer", boardStage);
-            UiKit.StretchFill(_tokensLayer);
+            // Tokens Layer (sits OUTSIDE clip mask so bouncing top-edge tokens never clip!)
+            _tokensLayer = UiKit.CreateRect("TokensLayer", boardOuter.transform);
+            UiKit.StretchFill(_tokensLayer, 10f, 10f, 10f, 10f);
 
-            // Pooled Particle Burst Layer
-            var pfxRect = UiKit.CreateRect("ParticleFxLayer", boardStage);
-            UiKit.StretchFill(pfxRect);
+            var pfxRect = UiKit.CreateRect("ParticleFxLayer", boardOuter.transform);
+            UiKit.StretchFill(pfxRect, 10f, 10f, 10f, 10f);
             _particles = pfxRect.gameObject.AddComponent<UiParticleBurst>();
             _particles.Initialize(pfxRect, 56);
 
-            // Bottom Avatars Row (Red BL + Tactile Dice, Blue BR)
+            // Bottom Avatars Row: Red BL + Tactile Dice IMMEDIATELY TO ITS RIGHT (exact ludo.html .player-seat!), Blue BR
             var botRow = UiKit.CreateRect("BottomAvatarsRow", parent);
-            UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 224f), new Vector2(-56f, 180f));
+            UiKit.SetAnchor(botRow, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0f, 220f), new Vector2(-56f, 176f));
 
             var redSeat = BuildSeat(botRow, PlayerColor.Red, new Vector2(0, 0.5f), new Vector2(82f, 0f));
             var blueSeat = BuildSeat(botRow, PlayerColor.Blue, new Vector2(1, 0.5f), new Vector2(-82f, 0f));
@@ -133,34 +138,44 @@ namespace LudoVibe
             _seats[PlayerColor.Red] = redSeat;
             _seats[PlayerColor.Blue] = blueSeat;
 
-            // Tactile 3D Dice Button next to Bottom-Left seat (centered-left, big & easy to tap)
-            var diceWrap = UiKit.CreatePanel("DiceButton", botRow, "navy", true);
-            _diceRect = diceWrap.rectTransform;
-            UiKit.SetAnchor(_diceRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(158f, 158f));
-            _diceBtn = diceWrap.gameObject.AddComponent<UnityEngine.UI.Button>();
-            _diceBtn.targetGraphic = diceWrap;
-            diceWrap.gameObject.AddComponent<UiButtonJuice>();
+            // Tactile 3D Dice Button right next to bottom-left Red avatar (exact ludo.html!)
+            _diceWrapImg = UiKit.CreatePanel("DiceButton", botRow, "dice_slot_ready", true);
+            _diceRect = _diceWrapImg.rectTransform;
+            UiKit.SetAnchor(_diceRect, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(262f, 0f), new Vector2(148f, 148f));
+            _diceBtn = _diceWrapImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            _diceBtn.targetGraphic = _diceWrapImg;
+            _diceWrapImg.gameObject.AddComponent<UiButtonJuice>();
             _diceBtn.onClick.AddListener(OnDiceClicked);
 
-            _diceFaceImg = UiKit.CreateImage("DiceFace", diceWrap.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
-            UiKit.StretchFill(_diceFaceImg.rectTransform, 16f, 16f, 16f, 16f);
+            _diceFaceImg = UiKit.CreateImage("DiceFace", _diceWrapImg.transform, LudoArtFactory.GetDiceSprite(app.State.Data.EquippedDice, 6), Color.white);
+            UiKit.StretchFill(_diceFaceImg.rectTransform, 14f, 14f, 14f, 14f);
 
-            // Quick Reaction Pill Bar at Bottom
-            var reactBar = UiKit.CreatePanel("QuickReactionsBar", parent, "pill", false);
-            UiKit.SetAnchor(reactBar.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 84f), new Vector2(860f, 96f));
+            // Quick Cartoon Emoji Reaction Pill Bar at Bottom (exact 5 emojis from ludo.html: 😍 😂 😎 🤖 😡)
+            var reactBar = UiKit.CreateImage("QuickReactionsBar", parent,
+                LudoArtFactory.GetRoundedPanelSprite("quick_pill_bg", Palette.Hex("#051028", 0.66f), Palette.Hex("#040D20", 0.72f), new Color(1f, 1f, 1f, 0.22f), 22f, 2f, 0f, default, false),
+                Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+            UiKit.SetAnchor(reactBar.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 76f), new Vector2(570f, 106f));
             var hlg = reactBar.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            hlg.spacing = 14f;
-            hlg.padding = new RectOffset(18, 18, 12, 12);
+            hlg.spacing = 18f;
+            hlg.padding = new RectOffset(24, 24, 12, 12);
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
-            string[] quickReactions = { "NICE!", "HAHA!", "COOL!", "GG!", "OOPS!" };
-            foreach (string r in quickReactions)
+            for (int i = 0; i < 5; i++)
             {
-                string captured = r;
-                UiKit.CreateGlossyButton($"React_{r}", reactBar.transform, r, "blue", 25f, () => SendHumanReaction(captured));
+                int capturedIdx = i;
+                var emoImg = UiKit.CreateImage($"Emoji_{i}", reactBar.transform, LudoArtFactory.GetEmojiSprite(i), Color.white, true);
+                emoImg.preserveAspect = true;
+                var eb = emoImg.gameObject.AddComponent<UnityEngine.UI.Button>();
+                eb.targetGraphic = emoImg;
+                emoImg.gameObject.AddComponent<UiButtonJuice>();
+                eb.onClick.AddListener(() =>
+                {
+                    SfxManager.Instance?.Play(SfxId.Click);
+                    SendHumanEmoji(capturedIdx);
+                });
             }
         }
 
@@ -192,10 +207,10 @@ namespace LudoVibe
 
             var cellMeta = new Dictionary<(int r, int c), (Color bg, Color? star)>
             {
-                [(6, 1)]  = (Palette.GreenMain, Color.white),
-                [(1, 8)]  = (Palette.YellowMain, Color.white),
-                [(8, 13)] = (Palette.BlueMain, Color.white),
-                [(13, 6)] = (Palette.RedMain, Color.white),
+                [(6, 1)]  = (Palette.Hex("#039E1A"), Color.white),
+                [(1, 8)]  = (Palette.Hex("#FFB400"), Color.white),
+                [(8, 13)] = (Palette.Hex("#1189F5"), Color.white),
+                [(13, 6)] = (Palette.Hex("#E00C0C"), Color.white),
                 [(2, 6)]  = (Palette.BoardWhite, Palette.NeutralStar),
                 [(6, 12)] = (Palette.BoardWhite, Palette.NeutralStar),
                 [(12, 8)] = (Palette.BoardWhite, Palette.NeutralStar),
@@ -204,7 +219,13 @@ namespace LudoVibe
 
             foreach (var kv in LudoEngine.HomeLanes)
             {
-                Color laneColor = Palette.PlayerMain(kv.Key);
+                Color laneColor = kv.Key switch
+                {
+                    PlayerColor.Green  => Palette.Hex("#039E1A"),
+                    PlayerColor.Yellow => Palette.Hex("#FFB400"),
+                    PlayerColor.Blue   => Palette.Hex("#1189F5"),
+                    _                  => Palette.Hex("#E00C0C")
+                };
                 foreach (var cell in kv.Value)
                     cellMeta[(cell.x, cell.y)] = (laneColor, null);
             }
@@ -214,10 +235,10 @@ namespace LudoVibe
             {
                 for (int c = 0; c < 15; c++)
                 {
-                    var borderBg = UiKit.CreateImage($"C_{r}_{c}", gridRt, null, Palette.BoardCellLine);
+                    var borderBg = UiKit.CreateImage($"C_{r}_{c}", gridRt, null, Palette.Hex("#121C30", 0.45f));
                     var fillCol = cellMeta.TryGetValue((r, c), out var info) ? info.bg : Palette.BoardWhite;
                     var inner = UiKit.CreateImage("Fill", borderBg.transform, null, fillCol);
-                    UiKit.StretchFill(inner.rectTransform, 1.2f, 1.2f, 1.2f, 1.2f);
+                    UiKit.StretchFill(inner.rectTransform, 1.1f, 1.1f, 1.1f, 1.1f);
 
                     if (info.star.HasValue)
                     {
@@ -235,24 +256,24 @@ namespace LudoVibe
             out (TextMeshProUGUI pct, TextMeshProUGUI name) redRefs,
             out (TextMeshProUGUI pct, TextMeshProUGUI name) blueRefs)
         {
-            (TextMeshProUGUI pct, TextMeshProUGUI name) MakeYard(PlayerColor col, Vector2 minA, Vector2 maxA)
+            (TextMeshProUGUI pct, TextMeshProUGUI name) MakeYard(PlayerColor col, Color yardHex, Vector2 minA, Vector2 maxA)
             {
-                var yard = UiKit.CreateImage($"Yard_{col}", boardStage, null, Palette.BoardBorder);
+                var yard = UiKit.CreateImage($"Yard_{col}", boardStage, null, Palette.Hex("#121212"));
                 yard.rectTransform.anchorMin = minA;
                 yard.rectTransform.anchorMax = maxA;
                 yard.rectTransform.offsetMin = Vector2.zero;
                 yard.rectTransform.offsetMax = Vector2.zero;
 
-                var fill = UiKit.CreateImage("ColorFill", yard.transform, null, Palette.PlayerMain(col));
+                var fill = UiKit.CreateImage("ColorFill", yard.transform, null, yardHex);
                 UiKit.StretchFill(fill.rectTransform, 3f, 3f, 3f, 3f);
 
-                var pctTxt = UiKit.CreateText("Pct", fill.transform, "0.00%", 26f, Palette.TextLight);
-                UiKit.SetAnchor(pctTxt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -6f), new Vector2(-16f, 42f));
+                var pctTxt = UiKit.CreateText("Pct", fill.transform, "0.00%", 28f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
+                UiKit.SetAnchor(pctTxt.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -6f), new Vector2(-16f, 44f));
 
-                var whiteBox = UiKit.CreatePanel("WhiteBox", fill.transform, "cream", false);
-                whiteBox.color = Color.white;
-                whiteBox.sprite = LudoArtFactory.GetRoundedPanelSprite("yard_white", Color.white, Palette.Hex("#F2F6FC"), Palette.BoardBorder, 24f, 2f, 0f, default, false);
-                UiKit.SetAnchor(whiteBox.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(270f, 270f));
+                var whiteBox = UiKit.CreateImage("WhiteBox", fill.transform,
+                    LudoArtFactory.GetRoundedPanelSprite("yard_white_v2", Color.white, Palette.Hex("#F6F9FE"), Color.clear, 26f, 0f, 0f, default, false),
+                    Color.white, false, UnityEngine.UI.Image.Type.Sliced);
+                UiKit.SetAnchor(whiteBox.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -2f), new Vector2(268f, 268f));
 
                 var dotGrid = whiteBox.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
                 dotGrid.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
@@ -263,19 +284,17 @@ namespace LudoVibe
 
                 Sprite circle = LudoArtFactory.GetCircleSprite();
                 for (int i = 0; i < 4; i++)
-                {
-                    UiKit.CreateImage($"Dot_{i}", whiteBox.transform, circle, Palette.PlayerMain(col));
-                }
+                    UiKit.CreateImage($"Dot_{i}", whiteBox.transform, circle, yardHex);
 
-                var nameTxt = UiKit.CreateText("PlayerName", fill.transform, "—", 24f, Palette.TextLight);
+                var nameTxt = UiKit.CreateText("PlayerName", fill.transform, "—", 25f, Palette.TextLight, TextAlignmentOptions.Center, FontStyles.Bold, TextStroke.Small);
                 UiKit.SetAnchor(nameTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 6f), new Vector2(-16f, 40f));
                 return (pctTxt, nameTxt);
             }
 
-            var g = MakeYard(PlayerColor.Green,  new Vector2(0.0f, 0.6f), new Vector2(0.4f, 1.0f));
-            var y = MakeYard(PlayerColor.Yellow, new Vector2(0.6f, 0.6f), new Vector2(1.0f, 1.0f));
-            redRefs  = MakeYard(PlayerColor.Red,    new Vector2(0.0f, 0.0f), new Vector2(0.4f, 0.4f));
-            blueRefs = MakeYard(PlayerColor.Blue,   new Vector2(0.6f, 0.0f), new Vector2(1.0f, 0.4f));
+            var g = MakeYard(PlayerColor.Green,  Palette.Hex("#039E1A"), new Vector2(0.0f, 0.6f), new Vector2(0.4f, 1.0f));
+            var y = MakeYard(PlayerColor.Yellow, Palette.Hex("#FFB400"), new Vector2(0.6f, 0.6f), new Vector2(1.0f, 1.0f));
+            redRefs  = MakeYard(PlayerColor.Red, Palette.Hex("#E00C0C"), new Vector2(0.0f, 0.0f), new Vector2(0.4f, 0.4f));
+            blueRefs = MakeYard(PlayerColor.Blue, Palette.Hex("#1189F5"), new Vector2(0.6f, 0.0f), new Vector2(1.0f, 0.4f));
 
             greenSeat.PctText = g.pct;
             greenSeat.NameText = g.name;
@@ -397,6 +416,8 @@ namespace LudoVibe
 
             _dicePulsing = _engine.Phase == LudoPhase.Roll && cur != null && !cur.IsBot;
             _diceBtn.interactable = _dicePulsing;
+            if (_diceWrapImg != null)
+                _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite(_dicePulsing ? "dice_slot_ready" : "dice_slot");
 
             if (cur != null)
             {
@@ -404,11 +425,10 @@ namespace LudoVibe
                 {
                     LudoPhase.Roll      => cur.IsBot ? $"{cur.Name} rolling..." : $"{cur.Name}: Tap Dice!",
                     LudoPhase.PickToken => cur.IsBot ? $"{cur.Name} rolled {_engine.DiceValue}" : $"Rolled {_engine.DiceValue} — Tap a Token!",
-                    _                   => $"{cur.Name} moving {_engine.DiceValue}..."
+                    _                   => $"{cur.Name} moved {_engine.DiceValue}"
                 };
             }
 
-            // Compute token stacking groups
             var eligible = (_engine.Phase == LudoPhase.PickToken && cur != null && !cur.IsBot)
                 ? _engine.GetEligibleTokens(cur, _engine.DiceValue)
                 : new List<int>();
@@ -449,7 +469,7 @@ namespace LudoVibe
 
                     tw.BasePos = pos;
                     tw.Root.anchoredPosition = pos;
-                    tw.Root.sizeDelta = prog == -1 ? new Vector2(86f, 86f) : new Vector2(74f, 74f);
+                    tw.Root.sizeDelta = prog == -1 ? new Vector2(84f, 84f) : new Vector2(74f, 74f);
                     tw.Root.localScale = Vector3.one * scale;
                     tw.SpriteImg.sprite = LudoArtFactory.GetTokenSprite(tokenSkin, tw.Color);
                     tw.SpriteImg.color = Color.white;
@@ -462,7 +482,6 @@ namespace LudoVibe
                 }
             }
 
-            // Update live completion % on all 4 home yards
             foreach (var kv in _seats)
             {
                 var p = _engine.FindPlayer(kv.Key);
@@ -497,6 +516,7 @@ namespace LudoVibe
             _dicePulsing = false;
             _diceTumbling = true;
             _diceBtn.interactable = false;
+            if (_diceWrapImg != null) _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite("dice_slot");
             SfxManager.Instance?.Play(SfxId.Dice);
 
             string diceSkin = _app.State.Data.EquippedDice;
@@ -614,7 +634,7 @@ namespace LudoVibe
             {
                 SfxManager.Instance?.Play(SfxId.Capture);
                 _particles.EmitNormalized(res.BoardNormalizedPos, Palette.PlayerMain(player.Color), 36);
-                ShowReactionBubble(player.Color, "BOOM!");
+                ShowEmojiBubble(player.Color, 2); // 😎
                 _app.ShowToast($"{player.Name} captured an opponent! Bonus Roll!");
                 RefreshVisuals();
             }
@@ -656,8 +676,8 @@ namespace LudoVibe
             {
                 if (Random.value < 0.16f)
                 {
-                    string[] botTags = { "GG!", "NICE!", "BOT!" };
-                    ShowReactionBubble(cur.Color, botTags[Random.Range(0, botTags.Length)]);
+                    int[] botEmojis = { 1, 2, 3 };
+                    ShowEmojiBubble(cur.Color, botEmojis[Random.Range(0, botEmojis.Length)]);
                 }
                 if (_turnRoutine != null) StopCoroutine(_turnRoutine);
                 _turnRoutine = StartCoroutine(BotDelayRoll(cur));
@@ -671,26 +691,29 @@ namespace LudoVibe
                 TriggerRoll(null);
         }
 
-        public void SendHumanReaction(string text)
+        public void SendHumanEmoji(int emojiIndex)
         {
             var human = _engine.Players.Find(p => p.IsHuman) ?? _engine.CurrentPlayer;
-            if (human != null) ShowReactionBubble(human.Color, text);
+            if (human != null) ShowEmojiBubble(human.Color, emojiIndex);
         }
 
-        public void ShowReactionBubble(PlayerColor color, string text)
+        public void ShowEmojiBubble(PlayerColor color, int emojiIndex)
         {
             if (!_seats.TryGetValue(color, out var seat) || seat.BubbleAnchor == null) return;
-            StartCoroutine(ReactionBubbleRoutine(seat.BubbleAnchor, color == PlayerColor.Yellow || color == PlayerColor.Blue, text));
+            StartCoroutine(EmojiBubbleRoutine(seat.BubbleAnchor, color == PlayerColor.Yellow || color == PlayerColor.Blue, emojiIndex));
         }
 
-        private IEnumerator ReactionBubbleRoutine(RectTransform anchor, bool rightSide, string text)
+        private IEnumerator EmojiBubbleRoutine(RectTransform anchor, bool rightSide, int emojiIndex)
         {
-            var bubble = UiKit.CreatePanel("ReactionBubble", anchor, "cream", false);
+            // Render bubble above avatar (keeps bottom-left bubble cleanly clear of the adjacent Dice button!)
+            anchor.SetAsLastSibling();
+            var bubble = UiKit.CreatePanel("EmojiBubble", anchor, "speech_bubble", false);
             var rt = bubble.rectTransform;
-            Vector2 startPos = new Vector2(rightSide ? -136f : 136f, 24f);
-            UiKit.SetAnchor(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), startPos, new Vector2(156f, 62f));
-            var txt = UiKit.CreateText("Txt", rt, text, 26f, Palette.WarmBrownText, TextAlignmentOptions.Center, FontStyles.Bold, false);
-            UiKit.StretchFill(txt.rectTransform, 6, 6, 4, 6);
+            Vector2 startPos = new Vector2(rightSide ? -92f : 72f, 108f);
+            UiKit.SetAnchor(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), startPos, new Vector2(96f, 84f));
+            var emo = UiKit.CreateImage("Emoji", rt, LudoArtFactory.GetEmojiSprite(emojiIndex), Color.white);
+            UiKit.StretchFill(emo.rectTransform, 14f, 14f, 10f, 12f);
+            emo.preserveAspect = true;
             var cg = bubble.gameObject.AddComponent<CanvasGroup>();
 
             yield return Ease.Tween(0.22f, u =>
@@ -698,7 +721,7 @@ namespace LudoVibe
                 if (rt != null) rt.localScale = Vector3.one * u;
             }, Ease.OutBack, true);
 
-            yield return new WaitForSecondsRealtime(1.35f);
+            yield return new WaitForSecondsRealtime(1.45f);
 
             yield return Ease.Tween(0.28f, u =>
             {
