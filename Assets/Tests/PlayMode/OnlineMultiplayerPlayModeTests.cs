@@ -83,12 +83,11 @@ namespace LudoVibe.Tests
         [UnityTest]
         public IEnumerator Lobby_OpensOnlineRoomOverlay_AndHidesComingSoonPillAtRuntime()
         {
-            var lobbyGo = GameObject.Find("LobbyScreen");
-            Assert.IsNotNull(lobbyGo);
+            var lobbyView = UnityEngine.Object.FindAnyObjectByType<LobbyScreenView>();
+            Assert.IsNotNull(lobbyView, "LobbyScreenView must exist in Main.unity");
 
-            var modeOnline = lobbyGo.transform.Find("ModesGrid/ModeOnline") ??
-                             FindDeepChild(lobbyGo.transform, "ModeOnline");
-            Assert.IsNotNull(modeOnline, "ModeOnline must exist in Main.unity");
+            var modeOnline = FindDeepChild(lobbyView.transform, "ModeOnline");
+            Assert.IsNotNull(modeOnline, "ModeOnline must exist inside LobbyScreenView");
 
             var comingSoon = modeOnline.Find("ComingSoonPill");
             if (comingSoon != null)
@@ -100,8 +99,9 @@ namespace LudoVibe.Tests
             yield return null;
 
             Assert.IsNotNull(_app.OnlineOverlay, "OnlineRoomOverlay must instantiate dynamically without modifying Main.unity.");
-            Assert.IsTrue(_app.OnlineOverlay.IsOpen, "Tapping ModeOnlineBtn must open the Online Room overlay.");
-            Assert.IsNotNull(FindDeepChild(_app.OnlineOverlay.transform, "Create2PBtn"));
+            Assert.IsTrue(_app.OnlineOverlay.IsOpen, "Tapping ModeOnline must open the Online Room overlay.");
+            Assert.IsNotNull(FindDeepChild(_app.OnlineOverlay.transform, "Cap_2P"));
+            Assert.IsNotNull(FindDeepChild(_app.OnlineOverlay.transform, "CreateRoomBtn"));
             Assert.IsNotNull(FindDeepChild(_app.OnlineOverlay.transform, "JoinRoomBtn"));
         }
 
@@ -143,7 +143,27 @@ namespace LudoVibe.Tests
                 // Wait briefly for dice animation to clear before driving win
                 yield return new WaitForSecondsRealtime(1.1f);
 
-                // Advance server tokens to 3 finished and 1 one-step from home, then perform winning move through HandleClientCommand
+                // Drain any PickToken / Yellow turn left from the randomized DiceBtn roll so Red sits cleanly at Phase.Roll
+                for (int guard = 0; guard < 8 && (server.Engine.CurrentPlayer.Color != PlayerColor.Red || server.Engine.Phase != LudoPhase.Roll); guard++)
+                {
+                    var cur = server.Engine.CurrentPlayer;
+                    string pid = cur.Color == PlayerColor.Red ? "host_1" : "guest_2";
+                    if (server.Engine.Phase == LudoPhase.PickToken)
+                    {
+                        var elig = server.Engine.GetEligibleTokens(cur, server.Engine.DiceValue);
+                        server.HandleClientCommand(pid, GameCommand.CreatePickToken("pm_online_1", server.Engine.TurnNumber, server.Engine.StateVersion, cur.Color, elig[0]));
+                    }
+                    else
+                    {
+                        server.HandleClientCommand(pid, GameCommand.CreateRoll("pm_online_1", server.Engine.TurnNumber, server.Engine.StateVersion, cur.Color, forcedDice: 1));
+                    }
+                    yield return new WaitForSecondsRealtime(0.4f);
+                }
+
+                Assert.AreEqual(PlayerColor.Red, server.Engine.CurrentPlayer.Color);
+                Assert.AreEqual(LudoPhase.Roll, server.Engine.Phase);
+
+                // Set Red to 3 finished and 1 one-step from home, then win through HandleClientCommand
                 var red = server.Engine.FindPlayer(PlayerColor.Red);
                 red.Tokens[0] = 56;
                 red.Tokens[1] = 56;
@@ -152,12 +172,10 @@ namespace LudoVibe.Tests
                 server.SendSnapshotToPlayer("host_1");
                 yield return null;
 
-                // Force roll 1 via server command, wait for dice animation, then PickToken 3
                 var rollPkt = server.HandleClientCommand("host_1",
                     GameCommand.CreateRoll("pm_online_1", server.Engine.TurnNumber, server.Engine.StateVersion, PlayerColor.Red, forcedDice: 1));
                 Assert.AreEqual(AuthoritativePacketType.RollApplied, rollPkt.Type);
-
-                yield return new WaitForSecondsRealtime(1.0f);
+                yield return new WaitForSecondsRealtime(1.1f);
 
                 var movePkt = server.HandleClientCommand("host_1",
                     GameCommand.CreatePickToken("pm_online_1", server.Engine.TurnNumber, server.Engine.StateVersion, PlayerColor.Red, 3));
