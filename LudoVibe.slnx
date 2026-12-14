@@ -1,6 +1,8 @@
 ﻿<Solution>
   <Project Path="Assembly-CSharp-Editor.csproj" />
-  <Project Path="Assembly-CSharp.csproj" />
+  <Project Path="LudoVibe.Runtime.csproj" />
+  <Project Path="LudoVibe.Tests.EditMode.csproj" />
+  <Project Path="LudoVibe.Tests.PlayMode.csproj" />
   <Project Path="Unity.2D.Welcome.csproj" />
   <Project Path="LiveOps.csproj" />
   <Project Path="PlayerAuthentication.csproj" />

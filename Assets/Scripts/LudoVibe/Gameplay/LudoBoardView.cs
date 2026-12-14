@@ -73,20 +73,29 @@ namespace LudoVibe
         private bool _diceTumbling;
         private int _lastWarnSec = -1;
 
-        public LudoEngine Engine => _engine;
+        private bool _isOnlineMatch;
+        private NetworkMatchManager _onlineNet;
+        private PlayerColor _onlineLocalColor;
+        private readonly Queue<AuthoritativePacket> _onlineQueue = new Queue<AuthoritativePacket>(16);
+        private bool _onlineQueueBusy;
+
+        public LudoEngine Engine => _isOnlineMatch && _onlineNet != null ? _onlineNet.LocalMirror : _engine;
+        public bool IsOnlineMatch => _isOnlineMatch;
         public UiParticleBurst Particles => _particles;
         public TurnTimerManager TurnTimer => _turnTimer;
         public MatchReplayRecorder Replay => _replay;
 
         public bool CanAcceptRollInput =>
             _app != null && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None &&
-            !_isAnimating && !_diceTumbling && _engine.IsActive && _engine.Phase == LudoPhase.Roll &&
-            _engine.CurrentPlayer != null && !_engine.CurrentPlayer.IsBot;
+            !_isAnimating && !_diceTumbling && !_onlineQueueBusy && Engine.IsActive && Engine.Phase == LudoPhase.Roll &&
+            Engine.CurrentPlayer != null && !Engine.CurrentPlayer.IsBot &&
+            (!_isOnlineMatch || (_onlineNet != null && _onlineNet.HasSyncedSnapshot && !_onlineNet.IsReconnecting && !_onlineNet.IsAborted && Engine.CurrentPlayer.Color == _onlineLocalColor));
 
         public bool CanAcceptTokenInput =>
             _app != null && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None &&
-            !_isAnimating && !_diceTumbling && _engine.IsActive && _engine.Phase == LudoPhase.PickToken &&
-            _engine.CurrentPlayer != null && !_engine.CurrentPlayer.IsBot;
+            !_isAnimating && !_diceTumbling && !_onlineQueueBusy && Engine.IsActive && Engine.Phase == LudoPhase.PickToken &&
+            Engine.CurrentPlayer != null && !Engine.CurrentPlayer.IsBot &&
+            (!_isOnlineMatch || (_onlineNet != null && _onlineNet.HasSyncedSnapshot && !_onlineNet.IsReconnecting && !_onlineNet.IsAborted && Engine.CurrentPlayer.Color == _onlineLocalColor));
 
         public void Build(RectTransform parent)
         {
@@ -212,9 +221,11 @@ namespace LudoVibe
                 _topBar,
                 onBack: () => _app.OpenPauseSettings(),
                 onProfileClick: null,
-                onCoinClick: () => _app.ShowToast(_engine.LastConfig != null && _engine.LastConfig.IsPractice
-                    ? "Practice match: no coins won or lost."
-                    : $"Pot Prize: {_engine.PotPrize:N0} Coins!"),
+                onCoinClick: () => _app.ShowToast(_isOnlineMatch
+                    ? "Friendly Online Match: no coins won or lost."
+                    : (Engine.LastConfig != null && Engine.LastConfig.IsPractice
+                        ? "Practice match: no coins won or lost."
+                        : $"Pot Prize: {Engine.PotPrize:N0} Coins!")),
                 onSettingsClick: () => _app.OpenPauseSettings());
 
             if (_diceBtn != null)
@@ -375,6 +386,12 @@ namespace LudoVibe
 
         public void StartMatch(MatchSetupConfig cfg, string matchId = null, LudoRuleSet ruleSet = null)
         {
+            UnbindOnlineEvents();
+            _isOnlineMatch = false;
+            _onlineNet = null;
+            _onlineQueue.Clear();
+            _onlineQueueBusy = false;
+
             StopAllCoroutines();
             ClearEmojiBubbles();
             ClearDestinationHighlights();
@@ -403,6 +420,54 @@ namespace LudoVibe
             RefreshVisuals(instant: true);
             _app.Events?.Publish(MatchEventType.MatchStarted, _engine.MatchId, _engine.CurrentPlayer.Color);
             BeginTurnControl();
+        }
+
+        public void StartOnlineMatch(NetworkMatchManager netMgr, PlayerColor localColor)
+        {
+            UnbindOnlineEvents();
+            StopAllCoroutines();
+            ClearEmojiBubbles();
+            ClearDestinationHighlights();
+            _turnRoutine = null;
+            _isAnimating = false;
+            _animatingActorColor = null;
+            _diceTumbling = false;
+            _dicePulsing = false;
+            _onlineQueue.Clear();
+            _onlineQueueBusy = false;
+            _validator.Reset();
+            _turnTimer.Stop();
+
+            _isOnlineMatch = true;
+            _onlineNet = netMgr;
+            _onlineLocalColor = localColor;
+
+            if (_onlineNet != null)
+                _onlineNet.OnAuthoritativeApplied += HandleOnlinePacket;
+
+            SyncOnlineSeatsAndWidgets();
+            RefreshVisuals(instant: true);
+            BeginTurnControl();
+        }
+
+        private void UnbindOnlineEvents()
+        {
+            if (_onlineNet != null)
+                _onlineNet.OnAuthoritativeApplied -= HandleOnlinePacket;
+        }
+
+        private void SyncOnlineSeatsAndWidgets()
+        {
+            foreach (PlayerColor col in System.Enum.GetValues(typeof(PlayerColor)))
+            {
+                var p = Engine.FindPlayer(col);
+                var seat = _seats[col];
+                seat.Group.alpha = p != null ? 1f : 0.28f;
+                seat.Avatar.sprite = LudoArtFactory.GetAvatarSprite(p != null ? p.AvatarIndex : LudoEngine.SeatAvatars[col], true);
+                seat.NameText.text = p != null ? (p.IsBot ? $"{p.Name} [BOT]" : p.Name) : "—";
+                seat.PctText.text = p != null ? (p.CompletionPercent <= 0.001f ? "0.00%" : $"{p.CompletionPercent:0.0}%") : "0.00%";
+            }
+            RebuildTokenWidgets();
         }
 
         /// <summary>
@@ -475,11 +540,14 @@ namespace LudoVibe
             }
             if (_diceRect != null) _diceRect.localScale = Vector3.one;
 
-            if (_engine.IsActive && _engine.Phase == LudoPhase.Animating)
-                _engine.Phase = LudoPhase.Roll;
+            if (Engine.IsActive && Engine.Phase == LudoPhase.Animating)
+                Engine.Phase = LudoPhase.Roll;
+
+            if (_isOnlineMatch)
+                SyncOnlineSeatsAndWidgets();
 
             RefreshVisuals(instant: true);
-            if (_engine.IsActive)
+            if (Engine.IsActive)
                 BeginTurnControl();
         }
 
@@ -513,6 +581,11 @@ namespace LudoVibe
             _diceTumbling = false;
             _dicePulsing = false;
             _turnTimer.Stop();
+            _onlineQueue.Clear();
+            _onlineQueueBusy = false;
+            UnbindOnlineEvents();
+            _isOnlineMatch = false;
+            _onlineNet = null;
             foreach (var tw in _tokenWidgets) tw.IsAnimating = false;
             if (_diceFaceImg != null)
             {
@@ -560,7 +633,7 @@ namespace LudoVibe
             {
                 int ti = eligible[i];
                 int curProg = cur.Tokens[ti];
-                int destProg = curProg == -1 ? 0 : curProg + _engine.DiceValue;
+                int destProg = curProg == -1 ? 0 : curProg + Engine.DiceValue;
                 Vector2 rc = LudoEngine.GetTokenGridCoord(cur.Color, destProg, ti);
                 Vector2 pos = GridCoordToLocalPos(rc, boardSize, halfBoard);
 
@@ -588,7 +661,7 @@ namespace LudoVibe
             string skinId = _app.State.Data.EquippedToken;
             Sprite circle = LudoArtFactory.GetCircleSprite();
 
-            foreach (var p in _engine.Players)
+            foreach (var p in Engine.Players)
             {
                 for (int ti = 0; ti < 4; ti++)
                 {
@@ -634,13 +707,13 @@ namespace LudoVibe
             if (_topBar != null && _topBar.CoinText != null)
                 _topBar.CoinText.text = _app.State.Data.Coins.ToString("N0");
 
-            if (!_engine.IsActive) return;
+            if (!Engine.IsActive) return;
 
             string tokenSkin = _app.State.Data.EquippedToken;
             string diceSkin = _app.State.Data.EquippedDice;
             var cur = (_isAnimating && _animatingActorColor.HasValue)
-                ? (_engine.FindPlayer(_animatingActorColor.Value) ?? _engine.CurrentPlayer)
-                : _engine.CurrentPlayer;
+                ? (Engine.FindPlayer(_animatingActorColor.Value) ?? Engine.CurrentPlayer)
+                : Engine.CurrentPlayer;
 
             foreach (var kv in _seats)
             {
@@ -648,28 +721,35 @@ namespace LudoVibe
                 kv.Value.TurnRing.gameObject.SetActive(activeTurn);
                 if (instant)
                     kv.Value.Avatar.rectTransform.localScale = activeTurn ? Vector3.one * 1.1f : Vector3.one;
+                if (_isOnlineMatch)
+                {
+                    var sp = Engine.FindPlayer(kv.Key);
+                    if (sp != null)
+                        kv.Value.NameText.text = sp.IsBot ? $"{sp.Name} [BOT]" : sp.Name;
+                }
             }
 
             if (!_diceTumbling)
-                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, _engine.DiceValue);
+                _diceFaceImg.sprite = LudoArtFactory.GetDiceSprite(diceSkin, Engine.DiceValue);
 
-            _dicePulsing = !_isAnimating && !_diceTumbling && _engine.Phase == LudoPhase.Roll && cur != null && !cur.IsBot;
+            _dicePulsing = !_isAnimating && !_diceTumbling && !_onlineQueueBusy && Engine.Phase == LudoPhase.Roll && cur != null && !cur.IsBot && (!_isOnlineMatch || cur.Color == _onlineLocalColor);
             _diceBtn.interactable = CanAcceptRollInput;
             if (_diceWrapImg != null)
                 _diceWrapImg.sprite = LudoArtFactory.GetButtonSprite(_dicePulsing ? "dice_slot_ready" : "dice_slot");
 
             if (cur != null)
             {
-                _statusPill.text = _engine.Phase switch
+                bool isOtherOnlineTurn = _isOnlineMatch && cur.Color != _onlineLocalColor;
+                _statusPill.text = Engine.Phase switch
                 {
-                    LudoPhase.Roll      => cur.IsBot ? $"{cur.Name} rolling..." : $"{cur.Name}: Tap Dice!",
-                    LudoPhase.PickToken => cur.IsBot ? $"{cur.Name} rolled {_engine.DiceValue}" : $"Rolled {_engine.DiceValue} — Tap a Token!",
-                    _                   => $"{cur.Name} moved {_engine.DiceValue}"
+                    LudoPhase.Roll      => (cur.IsBot || isOtherOnlineTurn) ? $"{cur.Name} rolling..." : $"{cur.Name}: Tap Dice!",
+                    LudoPhase.PickToken => (cur.IsBot || isOtherOnlineTurn) ? $"{cur.Name} rolled {Engine.DiceValue}" : $"Rolled {Engine.DiceValue} — Tap a Token!",
+                    _                   => $"{cur.Name} moved {Engine.DiceValue}"
                 };
             }
 
-            var eligible = (!_isAnimating && _engine.Phase == LudoPhase.PickToken && cur != null && !cur.IsBot)
-                ? _engine.GetEligibleTokens(cur, _engine.DiceValue)
+            var eligible = (!_isAnimating && !_onlineQueueBusy && Engine.Phase == LudoPhase.PickToken && cur != null && !cur.IsBot && (!_isOnlineMatch || cur.Color == _onlineLocalColor))
+                ? Engine.GetEligibleTokens(cur, Engine.DiceValue)
                 : new List<int>();
 
             UpdateDestinationHighlights(cur, eligible);
@@ -677,7 +757,7 @@ namespace LudoVibe
             var groups = new Dictionary<string, List<(TokenWidget w, Vector2 rc, int prog)>>();
             foreach (var tw in _tokenWidgets)
             {
-                var p = _engine.FindPlayer(tw.Color);
+                var p = Engine.FindPlayer(tw.Color);
                 if (p == null) continue;
                 int prog = p.Tokens[tw.TokenIndex];
                 Vector2 rc = LudoEngine.GetTokenGridCoord(tw.Color, prog, tw.TokenIndex);
@@ -770,7 +850,7 @@ namespace LudoVibe
 
             foreach (var kv in _seats)
             {
-                var p = _engine.FindPlayer(kv.Key);
+                var p = Engine.FindPlayer(kv.Key);
                 if (p == null) { kv.Value.PctText.text = "0.00%"; continue; }
                 float pct = p.CompletionPercent;
                 kv.Value.PctText.text = pct <= 0.001f ? "0.00%" : (pct >= 99.95f ? "100%" : $"{pct:0.0}%");
@@ -781,8 +861,14 @@ namespace LudoVibe
         {
             if (!CanAcceptRollInput)
             {
-                if (_engine.IsActive && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None)
+                if (Engine.IsActive && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None)
                     SfxManager.Instance?.Play(SfxId.Invalid);
+                return;
+            }
+            if (_isOnlineMatch)
+            {
+                var cmdOnline = GameCommand.CreateRoll(Engine.MatchId, Engine.TurnNumber, Engine.StateVersion, _onlineLocalColor);
+                _onlineNet.SubmitCommand(cmdOnline);
                 return;
             }
             var cur = (_isAnimating && _animatingActorColor.HasValue)
@@ -926,8 +1012,19 @@ namespace LudoVibe
         {
             if (!CanAcceptTokenInput)
             {
-                if (_engine.IsActive && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None)
+                if (Engine.IsActive && _app.RunState == GameRunState.Playing && _app.Modals.ActiveModal == ModalId.None)
                     SfxManager.Instance?.Play(SfxId.Invalid);
+                return;
+            }
+            if (_isOnlineMatch)
+            {
+                if (col != _onlineLocalColor || !Engine.GetEligibleTokens(Engine.CurrentPlayer, Engine.DiceValue).Contains(tokenIndex))
+                {
+                    SfxManager.Instance?.Play(SfxId.Invalid);
+                    return;
+                }
+                var cmdOnline = GameCommand.CreatePickToken(Engine.MatchId, Engine.TurnNumber, Engine.StateVersion, _onlineLocalColor, tokenIndex);
+                _onlineNet.SubmitCommand(cmdOnline);
                 return;
             }
             var cmd = GameCommand.CreatePickToken(_engine.MatchId, _engine.TurnNumber, _engine.StateVersion, col, tokenIndex);
@@ -1148,9 +1245,21 @@ namespace LudoVibe
 
         private void BeginTurnControl()
         {
-            if (!_engine.IsActive) return;
-            var cur = _engine.CurrentPlayer;
+            if (!Engine.IsActive) return;
+            var cur = Engine.CurrentPlayer;
             if (cur == null) return;
+
+            if (_isOnlineMatch)
+            {
+                _turnTimer.Stop();
+                if (!cur.IsBot && cur.Color == _onlineLocalColor && Engine.Phase == LudoPhase.Roll)
+                {
+                    _lastWarnSec = -1;
+                    _turnTimer.StartTurn();
+                    SfxManager.Instance?.Play(SfxId.TurnStart, 0.02f);
+                }
+                return;
+            }
 
             if (cur.IsBot)
             {
@@ -1190,6 +1299,7 @@ namespace LudoVibe
 
         private void OnHumanTurnTimedOut()
         {
+            if (_isOnlineMatch) return; // AuthoritativeLudoSession owns turn timeout online
             if (!_engine.IsActive || _isAnimating || _diceTumbling) return;
             if (_app == null || _app.RunState != GameRunState.Playing || _app.Modals.ActiveModal != ModalId.None) return;
             var cur = (_isAnimating && _animatingActorColor.HasValue)
@@ -1229,15 +1339,235 @@ namespace LudoVibe
 
         public void SendHumanEmoji(int emojiIndex)
         {
+            if (_isOnlineMatch)
+            {
+                if (_app?.Online?.Sessions?.Authority != null)
+                    _app.Online.Sessions.Authority.SendEmojiWire(Engine.MatchId, _onlineLocalColor, emojiIndex);
+                else
+                    ShowEmojiBubble(_onlineLocalColor, emojiIndex, fromRemoteSync: true);
+                return;
+            }
             var human = _engine.Players.Find(p => p.IsHuman) ?? _engine.CurrentPlayer;
             if (human != null) ShowEmojiBubble(human.Color, emojiIndex);
         }
 
-        public void ShowEmojiBubble(PlayerColor color, int emojiIndex)
+        public void ShowEmojiBubble(PlayerColor color, int emojiIndex, bool fromRemoteSync = false)
         {
             if (!_seats.TryGetValue(color, out var seat) || seat.BubbleAnchor == null) return;
             SfxManager.Instance?.Play(SfxId.Emoji, 0.08f);
             StartCoroutine(EmojiBubbleRoutine(seat.BubbleAnchor, color == PlayerColor.Yellow || color == PlayerColor.Blue, emojiIndex));
+        }
+
+        private void HandleOnlinePacket(AuthoritativePacket pkt)
+        {
+            if (!_isOnlineMatch || pkt == null) return;
+
+            if (pkt.Type == AuthoritativePacketType.CommandRejected)
+            {
+                SfxManager.Instance?.Play(SfxId.Invalid);
+                if (!string.IsNullOrEmpty(pkt.RejectionReason))
+                    _app?.ShowToast(pkt.RejectionReason);
+                return;
+            }
+            if (pkt.Type == AuthoritativePacketType.MatchAborted)
+            {
+                _onlineQueue.Clear();
+                _onlineQueueBusy = false;
+                _isAnimating = false;
+                _diceTumbling = false;
+                return;
+            }
+            if (pkt.Type == AuthoritativePacketType.SeatControlChanged)
+            {
+                var p = Engine.FindPlayer(pkt.Color);
+                string nm = p != null ? p.Name : pkt.Color.ToString();
+                _app?.ShowToast(pkt.ReplacedByBot ? $"{nm} disconnected — Bot took over" : $"{nm} rejoined the match!");
+                RefreshVisuals(false);
+                return;
+            }
+            if (pkt.Type == AuthoritativePacketType.PlayerDisconnected)
+            {
+                var p = Engine.FindPlayer(pkt.Color);
+                _app?.ShowToast($"{(p != null ? p.Name : pkt.Color.ToString())} disconnected (30s grace)...");
+                return;
+            }
+            if (pkt.Type == AuthoritativePacketType.PlayerReconnected)
+            {
+                var p = Engine.FindPlayer(pkt.Color);
+                _app?.ShowToast($"{(p != null ? p.Name : pkt.Color.ToString())} reconnected!");
+                return;
+            }
+            if (pkt.Type == AuthoritativePacketType.SnapshotSync)
+            {
+                _onlineQueue.Clear();
+                _onlineQueueBusy = false;
+                ForceReconstructVisuals();
+                return;
+            }
+
+            if (pkt.Type == AuthoritativePacketType.RollApplied ||
+                pkt.Type == AuthoritativePacketType.MoveApplied ||
+                pkt.Type == AuthoritativePacketType.MatchSettled)
+            {
+                _onlineQueue.Enqueue(pkt);
+                if (!_onlineQueueBusy)
+                    StartCoroutine(OnlinePlaybackQueueRoutine());
+            }
+        }
+
+        private IEnumerator OnlinePlaybackQueueRoutine()
+        {
+            _onlineQueueBusy = true;
+            while (_onlineQueue.Count > 0 && _isOnlineMatch)
+            {
+                var pkt = _onlineQueue.Dequeue();
+                if (pkt.Type == AuthoritativePacketType.RollApplied)
+                {
+                    _isAnimating = true;
+                    _dicePulsing = false;
+                    _diceTumbling = true;
+                    _animatingActorColor = pkt.Color;
+                    _turnTimer.Stop();
+                    _diceBtn.interactable = false;
+
+                    SfxManager.Instance?.Play(SfxId.Dice);
+                    string diceSkin = _app.State.Data.EquippedDice;
+                    yield return Ease.AnimateDiceShuffle(_diceRect, _diceFaceImg, diceSkin, pkt.RollResult.DiceValue);
+                    _diceTumbling = false;
+
+                    if (pkt.RollResult.DiceValue == 6) SfxManager.Instance?.Play(SfxId.Six);
+                    if (pkt.RollResult.ThreeSixesForfeited)
+                    {
+                        SfxManager.Instance?.Play(SfxId.Forfeit);
+                        var p = Engine.FindPlayer(pkt.Color);
+                        _app?.ShowToast($"{(p != null ? p.Name : pkt.Color.ToString())} rolled three 6s — Turn skipped!");
+                        yield return new WaitForSeconds(0.55f);
+                    }
+                    else if (pkt.RollResult.BonusRollOnUnplayableSix)
+                    {
+                        var p = Engine.FindPlayer(pkt.Color);
+                        _app?.ShowToast($"{(p != null ? p.Name : pkt.Color.ToString())} rolled 6 (no move) — Bonus Roll!");
+                        yield return new WaitForSeconds(0.42f);
+                    }
+                    else if (pkt.RollResult.TurnAdvanced)
+                    {
+                        yield return new WaitForSeconds(0.35f);
+                    }
+
+                    _isAnimating = false;
+                    _animatingActorColor = null;
+                    if (_onlineQueue.Count == 0)
+                        RefreshVisuals(false);
+                }
+                else if (pkt.Type == AuthoritativePacketType.MoveApplied)
+                {
+                    var res = pkt.MoveResult;
+                    _isAnimating = true;
+                    _animatingActorColor = pkt.Color;
+                    _turnTimer.Stop();
+                    ClearDestinationHighlights();
+
+                    TokenWidget tw = _tokenWidgets.Find(w => w.Color == pkt.Color && w.TokenIndex == res.TokenIndex);
+                    if (tw != null)
+                    {
+                        tw.IsAnimating = true;
+                        tw.Selectable = false;
+                        tw.Halo.gameObject.SetActive(false);
+                        tw.Root.SetAsLastSibling();
+                    }
+
+                    var capturedWidgets = new List<(TokenWidget w, Vector2 from)>();
+                    float boardSize = _tokensLayer.rect.width > 10f ? _tokensLayer.rect.width : 992f;
+                    float halfBoard = boardSize * 0.5f;
+                    if (res.CapturedOpponent && res.CapturedTokens != null)
+                    {
+                        for (int i = 0; i < res.CapturedTokens.Count; i++)
+                        {
+                            var cap = res.CapturedTokens[i];
+                            var cw = _tokenWidgets.Find(w => w.Color == cap.Color && w.TokenIndex == cap.TokenIndex);
+                            if (cw != null)
+                            {
+                                cw.IsAnimating = true;
+                                Vector2 startCap = cw.Root != null ? cw.Root.anchoredPosition : Vector2.zero;
+                                capturedWidgets.Add((cw, startCap));
+                            }
+                        }
+                    }
+
+                    RefreshVisuals(false);
+
+                    int stepCount = res.StepGridCoords != null ? res.StepGridCoords.Count : 0;
+                    for (int s = 0; s < stepCount; s++)
+                    {
+                        bool isLastStep = s == stepCount - 1;
+                        SfxManager.Instance?.Play(SfxId.Step, 0.08f);
+                        if (tw != null && tw.Root != null)
+                        {
+                            Vector2 fromPos = tw.Root.anchoredPosition;
+                            Vector3 fromScale = tw.Root.localScale;
+                            float fromSizeW = tw.Root.sizeDelta.x;
+                            Vector2 stepDest = isLastStep ? tw.BasePos : GridCoordToLocalPos(res.StepGridCoords[s], boardSize, halfBoard);
+                            Vector2 stepSize = isLastStep ? tw.TargetSize : new Vector2(62f, 62f);
+                            Vector3 stepScale = isLastStep ? Vector3.one * tw.TargetScale : Vector3.one;
+
+                            tw.Root.SetAsLastSibling();
+                            tw.Root.sizeDelta = stepSize;
+                            Vector3 compensatedFromScale = fromScale * (fromSizeW / Mathf.Max(1f, stepSize.x));
+                            bool isYardExit = res.StartProgress == -1 && s == 0;
+                            yield return Ease.AnimateTokenHop(
+                                tw.Root, fromPos, stepDest, compensatedFromScale, stepScale,
+                                isYardExit ? 0.29f : 0.165f, isYardExit ? 68f : 38f, isYardExit ? 13f : 9f);
+                        }
+                        else
+                        {
+                            yield return new WaitForSeconds(0.165f);
+                        }
+                    }
+
+                    if (tw != null) tw.IsAnimating = false;
+
+                    if (res.CapturedOpponent && capturedWidgets.Count > 0)
+                    {
+                        SfxManager.Instance?.Play(SfxId.Capture);
+                        _particles.EmitNormalized(res.BoardNormalizedPos, Palette.PlayerMain(pkt.Color), 36);
+                        ShowEmojiBubble(pkt.Color, 2, fromRemoteSync: true);
+                        var p = Engine.FindPlayer(pkt.Color);
+                        _app?.ShowToast($"{(p != null ? p.Name : pkt.Color.ToString())} captured an opponent! Bonus Roll!");
+                        yield return AnimateCapturedFlyBackRoutine(capturedWidgets);
+                    }
+
+                    if (res.FinishedToken)
+                    {
+                        SfxManager.Instance?.Play(SfxId.FinishToken);
+                        _particles.EmitNormalized(res.BoardNormalizedPos, Palette.GoldBright, 36);
+                        _app?.FlashAccent(Palette.GoldBright);
+                        if (tw != null) StartCoroutine(Ease.ScalePop(tw.Root, Vector3.one * tw.TargetScale, 1.32f, 0.24f, false));
+                    }
+                    else if (res.LandedSafe)
+                    {
+                        SfxManager.Instance?.Play(SfxId.Safe);
+                        if (tw != null) StartCoroutine(Ease.ScalePop(tw.Root, Vector3.one * tw.TargetScale, 1.18f, 0.18f, false));
+                    }
+
+                    _isAnimating = false;
+                    _animatingActorColor = null;
+                    RefreshVisuals(false);
+                }
+                else if (pkt.Type == AuthoritativePacketType.MatchSettled)
+                {
+                    RefreshVisuals(false);
+                    yield return new WaitForSeconds(0.45f);
+                    var winner = Engine.FindPlayer(pkt.Color) ?? (Engine.Players.Count > 0 ? Engine.Players[0] : null);
+                    var ranks = Engine.BuildFinalRankings(winner);
+                    _onlineQueueBusy = false;
+                    _app?.OnOnlineMatchFinished(pkt.MatchId, ranks);
+                    yield break;
+                }
+            }
+
+            _onlineQueueBusy = false;
+            if (_isOnlineMatch && Engine.IsActive)
+                BeginTurnControl();
         }
 
         private IEnumerator EmojiBubbleRoutine(RectTransform anchor, bool rightSide, int emojiIndex)
@@ -1283,14 +1613,25 @@ namespace LudoVibe
             float dt = Time.deltaTime;
             float seatDamp = Ease.Damp(12f, dt);
             float tokDamp = Ease.Damp(16f, dt);
-            var cur = _engine.IsActive
-                ? ((_isAnimating && _animatingActorColor.HasValue) ? (_engine.FindPlayer(_animatingActorColor.Value) ?? _engine.CurrentPlayer) : _engine.CurrentPlayer)
+            var cur = Engine.IsActive
+                ? ((_isAnimating && _animatingActorColor.HasValue) ? (Engine.FindPlayer(_animatingActorColor.Value) ?? Engine.CurrentPlayer) : Engine.CurrentPlayer)
                 : null;
 
-            // Tick per-turn countdown during active human phases
-            if (_engine.IsActive && cur != null && !cur.IsBot && !_isAnimating && !_diceTumbling)
+            // Tick per-turn countdown during active human phases (offline executes timeout; online renders warning ring/ticks only)
+            if (Engine.IsActive && cur != null && !cur.IsBot && !_isAnimating && !_diceTumbling && !_onlineQueueBusy)
             {
-                _turnTimer.Tick(dt, paused: false);
+                if (!_isOnlineMatch)
+                {
+                    _turnTimer.Tick(dt, paused: false);
+                }
+                else if (cur.Color == _onlineLocalColor && _turnTimer.IsRunning)
+                {
+                    // UI warning display only — never invoke timeout auto-action on online clients
+                    float prevRem = _turnTimer.RemainingSeconds;
+                    if (prevRem > 0.1f)
+                        _turnTimer.Tick(dt, paused: false);
+                }
+
                 if (_turnTimer.IsWarning)
                 {
                     int sec = Mathf.CeilToInt(_turnTimer.RemainingSeconds);

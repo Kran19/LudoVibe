@@ -1239,17 +1239,21 @@ namespace LudoVibe
 
             if (inMatch)
             {
+                bool isOnline = _app.LudoView != null && _app.LudoView.IsOnlineMatch;
                 var resumeBtn = UiKit.CreateGlossyButton("ResumeBtn", card.transform, "RESUME MATCH", "green", 36f, () => Close());
-                UiKit.SetAnchor(resumeBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 286f), new Vector2(760f, 110f));
+                UiKit.SetAnchor(resumeBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, isOnline ? 180f : 286f), new Vector2(760f, 110f));
 
-                var restartBtn = UiKit.CreateGlossyButton("RestartBtn", card.transform, "RESTART MATCH", "blue", 34f, () =>
+                if (!isOnline)
                 {
-                    Close(true);
-                    _app.RestartActiveMatch();
-                });
-                UiKit.SetAnchor(restartBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 160f), new Vector2(760f, 106f));
+                    var restartBtn = UiKit.CreateGlossyButton("RestartBtn", card.transform, "RESTART MATCH", "blue", 34f, () =>
+                    {
+                        Close(true);
+                        _app.RestartActiveMatch();
+                    });
+                    UiKit.SetAnchor(restartBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 160f), new Vector2(760f, 106f));
+                }
 
-                var leaveBtn = UiKit.CreateGlossyButton("LeaveBtn", card.transform, "LEAVE MATCH TO LOBBY", "red", 34f, () =>
+                var leaveBtn = UiKit.CreateGlossyButton("LeaveBtn", card.transform, isOnline ? "LEAVE ONLINE MATCH" : "LEAVE MATCH TO LOBBY", "red", 34f, () =>
                 {
                     Close(true);
                     _app.LeaveActiveMatchToLobby();
@@ -1297,7 +1301,7 @@ namespace LudoVibe
         }
 
         // ==================== 13. VICTORY PODIUM (exact wireframe 04.png right) ====================
-        public void OpenVictory(GameMode mode, List<MatchRankingEntry> rankings, int humanPrize, string matchId = null)
+        public void OpenVictory(GameMode mode, List<MatchRankingEntry> rankings, int humanPrize, string matchId = null, bool isOnlineFriendly = false)
         {
             _lastVictoryPrize = humanPrize;
             _lastVictoryMatchId = matchId ?? string.Empty;
@@ -1309,13 +1313,15 @@ namespace LudoVibe
             var vTx = string.IsNullOrEmpty(matchId) ? null : _app.Transactions.FindTransaction(matchId);
             bool isPractice = vTx != null && vTx.IsPractice;
             string ribbonTitle;
-            if (humanWon && mode == GameMode.LocalMultiplayer)
+            if (isOnlineFriendly && rankings != null && rankings.Count > 0)
+                ribbonTitle = $"{rankings[0].Name} WINS!";
+            else if (humanWon && mode == GameMode.LocalMultiplayer)
                 ribbonTitle = $"{rankings[0].Name} WINS!";
             else if (isPractice)
                 ribbonTitle = humanWon ? "PRACTICE WIN!" : "PRACTICE COMPLETE";
             else
                 ribbonTitle = humanWon ? "VICTORY!" : "MATCH COMPLETE";
-            var ribbon = UiKit.CreateRedRibbon("VictoryRibbon", box, ribbonTitle, 840f, 138f, mode == GameMode.LocalMultiplayer ? 42f : 52f);
+            var ribbon = UiKit.CreateRedRibbon("VictoryRibbon", box, ribbonTitle, 840f, 138f, (mode == GameMode.LocalMultiplayer || isOnlineFriendly) ? 42f : 52f);
             UiKit.SetAnchor(ribbon, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(840f, 138f));
 
             var card = UiKit.CreatePanel("VictoryCard", box, "navy", false);
@@ -1351,9 +1357,9 @@ namespace LudoVibe
                 var nm = UiKit.CreateText("Name", row.transform, r.Name, 36f, i == 0 ? Palette.GoldSoft : Palette.TextLight, TextAlignmentOptions.Left, FontStyles.Bold, TextStroke.Small);
                 UiKit.SetAnchor(nm.rectTransform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 0.5f), new Vector2(202f, 0f), new Vector2(-460f, 64f));
 
-                if (i == 0 && isPractice)
+                if (i == 0 && (isPractice || isOnlineFriendly))
                 {
-                    var rw = UiKit.CreateText("Reward", row.transform, "PRACTICE", 26f, Palette.GoldBright, TextAlignmentOptions.Right, FontStyles.Bold, TextStroke.Small);
+                    var rw = UiKit.CreateText("Reward", row.transform, isOnlineFriendly ? "FRIENDLY" : "PRACTICE", 26f, Palette.GoldBright, TextAlignmentOptions.Right, FontStyles.Bold, TextStroke.Small);
                     UiKit.SetAnchor(rw.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24f, 0f), new Vector2(190f, 64f));
                 }
                 else if (i == 0)
@@ -1370,64 +1376,67 @@ namespace LudoVibe
                 }
             }
 
-            var btnRow = UiKit.CreateRect("VicBtns", box);
-            UiKit.SetAnchor(btnRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 166f), new Vector2(900f, 130f));
-            var bh = btnRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            bh.spacing = 28f; bh.childControlWidth = true; bh.childControlHeight = true; bh.childForceExpandWidth = true; bh.childForceExpandHeight = true;
-
-            UiKit.CreateGlossyButton("PlayAgainBtn", btnRow, "PLAY AGAIN", "blue", 38f, () =>
+            if (!isOnlineFriendly)
             {
-                Close(true);
-                _app.RestartActiveMatch();
-            });
+                var btnRow = UiKit.CreateRect("VicBtns", box);
+                UiKit.SetAnchor(btnRow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0f, 166f), new Vector2(900f, 130f));
+                var bh = btnRow.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                bh.spacing = 28f; bh.childControlWidth = true; bh.childControlHeight = true; bh.childForceExpandWidth = true; bh.childForceExpandHeight = true;
 
-            if (humanPrize > 0)
-            {
-                UnityEngine.UI.Button dblBtn = null;
-                dblBtn = UiKit.CreateGlossyButton("DoubleRewardBtn", btnRow, "2X REWARD", "gold", 38f, () =>
+                UiKit.CreateGlossyButton("PlayAgainBtn", btnRow, "PLAY AGAIN", "blue", 38f, () =>
                 {
-                    if (_victoryDoubled) return;
-                    if (_app.Ads == null || !_app.Ads.IsRewardedReady("victory_double"))
+                    Close(true);
+                    _app.RestartActiveMatch();
+                });
+
+                if (humanPrize > 0)
+                {
+                    UnityEngine.UI.Button dblBtn = null;
+                    dblBtn = UiKit.CreateGlossyButton("DoubleRewardBtn", btnRow, "2X REWARD", "gold", 38f, () =>
                     {
-                        SfxManager.Instance?.Play(SfxId.Invalid);
-                        _app.ShowToast("Rewarded ads are currently unavailable.");
-                        return;
-                    }
-                    bool handled = false;
-                    _app.Ads.ShowRewardedVerified("victory_double", res =>
-                    {
-                        if (handled) return;
-                        handled = true;
-                        if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
+                        if (_victoryDoubled) return;
+                        if (_app.Ads == null || !_app.Ads.IsRewardedReady("victory_double"))
                         {
                             SfxManager.Instance?.Play(SfxId.Invalid);
-                            _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad for 2X bonus!" : res.FailureReason);
+                            _app.ShowToast("Rewarded ads are currently unavailable.");
                             return;
                         }
-                        if (_victoryDoubled) return;
-                        if (!string.IsNullOrEmpty(_lastVictoryMatchId))
+                        bool handled = false;
+                        _app.Ads.ShowRewardedVerified("victory_double", res =>
                         {
-                            if (!_app.Transactions.TryClaimDoubleReward(_lastVictoryMatchId, out int bonus))
+                            if (handled) return;
+                            handled = true;
+                            if (!res.Completed || string.IsNullOrEmpty(res.VerificationToken))
                             {
-                                _app.ShowToast("2X Bonus already claimed!");
-                                if (dblBtn != null) dblBtn.gameObject.SetActive(false);
+                                SfxManager.Instance?.Play(SfxId.Invalid);
+                                _app.ShowToast(string.IsNullOrEmpty(res.FailureReason) ? "Watch full ad for 2X bonus!" : res.FailureReason);
                                 return;
                             }
-                            _victoryDoubled = true;
-                            SfxManager.Instance?.Play(SfxId.Coin);
-                            _app.ShowToast($"2X Bonus! +{bonus:N0} Extra Coins!");
-                            _app.RefreshAllViews();
-                        }
-                        else
-                        {
-                            _victoryDoubled = true;
-                            _app.GrantCoins(_lastVictoryPrize, $"2X Bonus! +{_lastVictoryPrize:N0} Extra Coins!", $"dbl_{res.VerificationToken}");
-                        }
-                        if (dblBtn != null) dblBtn.gameObject.SetActive(false);
+                            if (_victoryDoubled) return;
+                            if (!string.IsNullOrEmpty(_lastVictoryMatchId))
+                            {
+                                if (!_app.Transactions.TryClaimDoubleReward(_lastVictoryMatchId, out int bonus))
+                                {
+                                    _app.ShowToast("2X Bonus already claimed!");
+                                    if (dblBtn != null) dblBtn.gameObject.SetActive(false);
+                                    return;
+                                }
+                                _victoryDoubled = true;
+                                SfxManager.Instance?.Play(SfxId.Coin);
+                                _app.ShowToast($"2X Bonus! +{bonus:N0} Extra Coins!");
+                                _app.RefreshAllViews();
+                            }
+                            else
+                            {
+                                _victoryDoubled = true;
+                                _app.GrantCoins(_lastVictoryPrize, $"2X Bonus! +{_lastVictoryPrize:N0} Extra Coins!", $"dbl_{res.VerificationToken}");
+                            }
+                            if (dblBtn != null) dblBtn.gameObject.SetActive(false);
+                        });
                     });
-                });
-                var pIc = UiKit.CreateImage("Play", dblBtn.transform, LudoArtFactory.GetPlayTriangleSprite(), Palette.WarmBrownText);
-                UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.12f, 0.54f), new Vector2(0.12f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(28f, 28f));
+                    var pIc = UiKit.CreateImage("Play", dblBtn.transform, LudoArtFactory.GetPlayTriangleSprite(), Palette.WarmBrownText);
+                    UiKit.SetAnchor(pIc.rectTransform, new Vector2(0.12f, 0.54f), new Vector2(0.12f, 0.54f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(28f, 28f));
+                }
             }
 
             var lobbyBtn = UiKit.CreateGlossyButton("BackLobbyBtn", box, "BACK TO LOBBY", "green", 38f, () =>

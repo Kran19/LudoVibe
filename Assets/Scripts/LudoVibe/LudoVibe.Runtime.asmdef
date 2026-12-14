@@ -5,6 +5,11 @@
         "Unity.TextMeshPro",
         "Unity.InputSystem",
         "UnityEngine.UI",
+        "Unity.Netcode.Runtime",
+        "Unity.Services.Multiplayer",
+        "Unity.Services.Core",
+        "Unity.Services.Authentication",
+        "Unity.Networking.Transport",
         "PlayerAuthentication",
         "PlayerSave",
         "LiveOps"

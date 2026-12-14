@@ -49,6 +49,8 @@ namespace LudoVibe
         public MatchRecoveryManager Recovery { get; private set; }
         public MatchEventDispatcher Events { get; private set; }
         public GameplayAnalytics Analytics { get; private set; }
+        public OnlineMatchCoordinator Online { get; private set; }
+        public OnlineRoomOverlay OnlineOverlay => _onlineOverlay;
         public IAdService Ads { get; set; }
         public IIapService Iap { get; set; }
 
@@ -82,6 +84,7 @@ namespace LudoVibe
 
         private readonly Dictionary<ScreenId, GameObject> _screens = new Dictionary<ScreenId, GameObject>();
         private readonly MatchSetupConfig _setupConfig = new MatchSetupConfig();
+        private OnlineRoomOverlay _onlineOverlay;
 
         private float _timerShort = 10540f;  // 02:55:40
         private float _timerLong  = 43194f;  // 11h 59m 54s
@@ -106,6 +109,7 @@ namespace LudoVibe
             Recovery = new MatchRecoveryManager();
             Events = new MatchEventDispatcher();
             Analytics = new GameplayAnalytics();
+            Online = new OnlineMatchCoordinator(this);
             Ads = ServiceProviderFactory.CreateDefaultAdService();
             Iap = ServiceProviderFactory.CreateDefaultIapService();
             Debug.Log($"[LudoVibe] Providers initialized: Ads={Ads.ProviderName} ({Ads.Availability}), Iap={Iap.ProviderName} ({Iap.Availability})");
@@ -256,6 +260,7 @@ namespace LudoVibe
                 PersistActiveMatchSnapshot();
                 State?.Save();
             }
+            Online?.OnApplicationPause(pauseStatus);
         }
 
         private void OnApplicationQuit()
@@ -263,12 +268,13 @@ namespace LudoVibe
             if (PersistenceFrozenForTests) return;
             PersistActiveMatchSnapshot();
             State?.Save();
+            MultiplayerBootstrap.ShutdownNetwork();
         }
 
         public void PersistActiveMatchSnapshot()
         {
             if (Recovery == null) return;
-            if (ActiveScreen == ScreenId.Ludo && ludoView != null && ludoView.Engine.IsActive)
+            if (ActiveScreen == ScreenId.Ludo && ludoView != null && !ludoView.IsOnlineMatch && ludoView.Engine.IsActive)
                 Recovery.SaveLudoSnapshot(ludoView.Engine);
             else if (ActiveScreen == ScreenId.SnakeLadder && snakeView != null && snakeView.Engine.IsActive)
                 Recovery.SaveSnakeSnapshot(snakeView.Engine);
@@ -383,6 +389,68 @@ namespace LudoVibe
             ludoView.BindRuntime(this);
             snakeView.BindRuntime(this);
             modals.BindRuntime(this);
+
+            EnsureOnlineOverlay();
+        }
+
+        private void EnsureOnlineOverlay()
+        {
+            if (_onlineOverlay != null || portraitViewport == null) return;
+            var go = new GameObject("OnlineRoomOverlay", typeof(RectTransform));
+            go.transform.SetParent(portraitViewport, false);
+            var rt = go.GetComponent<RectTransform>();
+            UiKit.StretchFill(rt);
+            _onlineOverlay = go.AddComponent<OnlineRoomOverlay>();
+            _onlineOverlay.Build(rt);
+            _onlineOverlay.BindRuntime(this, Online);
+        }
+
+        public void OpenOnlineLobby()
+        {
+            EnsureOnlineOverlay();
+            _onlineOverlay?.OpenHome();
+        }
+
+        public void EnterOnlineLudoMatch(NetworkMatchManager netMgr, PlayerColor localColor)
+        {
+            _onlineOverlay?.Close();
+            if (Modals != null && Modals.ActiveModal != ModalId.None) Modals.Close(true);
+            ActiveMatchMode = GameMode.LocalMultiplayer;
+            ActiveMatchId = netMgr != null ? netMgr.ActiveMatchId : string.Empty;
+            ShowScreenImmediate(ScreenId.Ludo);
+            ludoView.StartOnlineMatch(netMgr, localColor);
+            RefreshAllViews();
+        }
+
+        public void OnOnlineMatchFinished(string matchId, List<MatchRankingEntry> rankings)
+        {
+            if (ActiveScreen != ScreenId.Ludo) return;
+            SetRunState(GameRunState.Ended);
+            SfxManager.Instance?.Play(SfxId.Win);
+            Transitions.FlashAccent(Palette.GoldBright, 0.5f, 0.25f);
+            Analytics?.Track("online_match_completed", matchId, new Dictionary<string, object>
+            {
+                ["players"] = rankings != null ? rankings.Count : 0,
+                ["zero_economy"] = true
+            });
+            // Friendly online matches never modify coins, wins, or offline streaks
+            Modals.OpenVictory(GameMode.LocalMultiplayer, rankings, 0, matchId, isOnlineFriendly: true);
+            RefreshAllViews();
+        }
+
+        public void OnOnlineMatchAborted(string reason)
+        {
+            LudoView?.StopMatch();
+            EnsureOnlineOverlay();
+            if (ActiveScreen == ScreenId.Ludo)
+            {
+                SetRunState(GameRunState.Ended);
+                _onlineOverlay?.ShowAbortModal(reason);
+            }
+            else
+            {
+                ShowToast(string.IsNullOrEmpty(reason) ? "Online room closed." : reason);
+            }
         }
 
         private void SetRunState(GameRunState next)
@@ -484,7 +552,8 @@ namespace LudoVibe
         public void OpenPauseSettings()
         {
             bool inMatch = IsInGameplayScreen();
-            if (inMatch) SetRunState(GameRunState.Paused);
+            bool isOnline = inMatch && ludoView != null && ludoView.IsOnlineMatch;
+            if (inMatch && !isOnline) SetRunState(GameRunState.Paused);
             Modals.OpenSettings(inMatch);
         }
 
@@ -648,7 +717,14 @@ namespace LudoVibe
 
         public void LeaveActiveMatchToLobby()
         {
-            if (!string.IsNullOrEmpty(ActiveMatchId))
+            bool wasOnline = LudoView != null && LudoView.IsOnlineMatch;
+            if (wasOnline)
+            {
+                ActiveMatchId = string.Empty;
+                _onlineOverlay?.Close();
+                _ = Online?.LeaveOnlineAsync();
+            }
+            else if (!string.IsNullOrEmpty(ActiveMatchId))
             {
                 Transactions.MarkMatchAbandoned(ActiveMatchId);
                 Analytics.Track("match_abandoned", ActiveMatchId);
@@ -929,6 +1005,7 @@ namespace LudoVibe
 
             // Live countdown timers
             float dt = Time.unscaledDeltaTime;
+            Online?.Tick(dt);
             _timerShort  = _timerShort  > 1f ? _timerShort  - dt : 10800f;
             _timerLong   = _timerLong   > 1f ? _timerLong   - dt : 43200f;
             _timerDiwali = _timerDiwali > 1f ? _timerDiwali - dt : 86400f;

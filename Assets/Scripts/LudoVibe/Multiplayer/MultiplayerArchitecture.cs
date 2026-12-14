@@ -23,7 +23,9 @@ namespace LudoVibe
         CommandRejected = 3,
         PlayerDisconnected = 4,
         PlayerReconnected = 5,
-        MatchSettled = 6
+        MatchSettled = 6,
+        SeatControlChanged = 7,
+        MatchAborted = 8
     }
 
     public sealed class AuthoritativePacket
@@ -38,6 +40,7 @@ namespace LudoVibe
         public LudoMatchSnapshot Snapshot;
         public string PlayerId;
         public PlayerColor Color;
+        public bool ReplacedByBot;
         public string RejectionReason;
         public int ServerAwardedWinnerPot;
     }
@@ -82,10 +85,14 @@ namespace LudoVibe
         private readonly Dictionary<PlayerColor, MatchSeatBinding> _seatsByColor = new Dictionary<PlayerColor, MatchSeatBinding>();
         private int _sequence;
         private bool _settled;
+        private bool _aborted;
+        private bool _seatsLocked;
 
         public float DisconnectGraceSeconds { get; set; } = 30f;
         public bool AllowForcedDiceForTesting { get; set; }
         public int CurrentSequence => _sequence;
+        public bool IsSeatsLocked => _seatsLocked;
+        public bool IsAborted => _aborted;
 
         public event Action<AuthoritativePacket> OnBroadcast;
         public event Action<string, AuthoritativePacket> OnSendToPlayer;
@@ -95,32 +102,49 @@ namespace LudoVibe
             List<(string PlayerId, string DisplayName, int AvatarIdx)> participants,
             LudoRuleSet ruleSet = null,
             string matchId = null,
-            int? deterministicSeed = null)
+            int? deterministicSeed = null,
+            bool allowAiFill = false)
         {
+            if (participants == null || participants.Count < 2 || participants.Count > 4)
+                throw new InvalidOperationException("Authoritative Ludo requires 2 to 4 human participants.");
+
+            if (!allowAiFill)
+                cfg.PlayerCount = participants.Count;
+            cfg.Mode = GameMode.LocalMultiplayer;
+            cfg.IsPractice = true; // Friendly online matches have zero entry fee & zero payout
+
             if (deterministicSeed.HasValue) Engine.SetDeterministicSeed(deterministicSeed.Value);
-            string hostName = participants != null && participants.Count > 0 ? participants[0].DisplayName : "PLAYER 1";
-            int hostAv = participants != null && participants.Count > 0 ? participants[0].AvatarIdx : 0;
+            string hostName = participants[0].DisplayName;
+            int hostAv = participants[0].AvatarIdx;
 
             Engine.StartMatch(cfg, hostName, hostAv, ruleSet, matchId);
             Validator.Reset();
             Replay.BeginMatch(Engine.MatchId);
             _sequence = 0;
             _settled = false;
+            _aborted = false;
+            _seatsLocked = true;
             _seatsByPlayer.Clear();
             _seatsByColor.Clear();
 
+            var seenIds = new HashSet<string>();
             for (int i = 0; i < Engine.Players.Count; i++)
             {
                 var p = Engine.Players[i];
-                string pid = participants != null && i < participants.Count
-                    ? participants[i].PlayerId
-                    : $"bot_{p.Color}";
-                if (participants != null && i < participants.Count)
+                bool hasHuman = i < participants.Count;
+                if (!hasHuman && !allowAiFill) continue;
+
+                string pid = hasHuman ? participants[i].PlayerId : $"bot_{p.Color}";
+                if (string.IsNullOrEmpty(pid) || !seenIds.Add(pid))
+                    throw new InvalidOperationException($"Duplicate or empty PlayerId at seat {i}.");
+
+                if (hasHuman)
                 {
-                    p.Name = participants[i].DisplayName;
+                    p.Name = string.IsNullOrWhiteSpace(participants[i].DisplayName) ? $"PLAYER {i + 1}" : participants[i].DisplayName;
                     p.AvatarIndex = participants[i].AvatarIdx;
                     p.IsBot = false;
                     p.IsHuman = true;
+                    p.IsLocalOwner = false; // Reconstructed per-client from local PlayerId
                 }
 
                 var binding = new MatchSeatBinding
@@ -137,13 +161,36 @@ namespace LudoVibe
             BroadcastSnapshot("session_start");
         }
 
+        public bool TryGetSeatColor(string playerId, out PlayerColor color)
+        {
+            if (!string.IsNullOrEmpty(playerId) && _seatsByPlayer.TryGetValue(playerId, out var seat))
+            {
+                color = seat.Color;
+                return true;
+            }
+            color = PlayerColor.Red;
+            return false;
+        }
+
+        public bool IsSeatDisconnectedOrBot(string playerId)
+        {
+            return !string.IsNullOrEmpty(playerId) &&
+                   _seatsByPlayer.TryGetValue(playerId, out var seat) &&
+                   (!seat.IsConnected || seat.ReplacedByBot);
+        }
+
         public AuthoritativePacket HandleClientCommand(string senderPlayerId, GameCommand cmd)
         {
+            if (_aborted || _settled || !Engine.IsActive)
+                return Reject(senderPlayerId, cmd, "Match has already ended or aborted.");
+
             // 1. Authenticate PlayerId -> seat color ownership
             if (string.IsNullOrEmpty(senderPlayerId) || !_seatsByPlayer.TryGetValue(senderPlayerId, out var seat))
                 return Reject(senderPlayerId, cmd, "Unknown player identity.");
             if (!seat.IsConnected)
                 return Reject(senderPlayerId, cmd, "Disconnected player cannot submit commands.");
+            if (seat.ReplacedByBot)
+                return Reject(senderPlayerId, cmd, "Seat is currently controlled by bot until reconnect reclaim completes.");
             if (seat.Color != cmd.ActorColor)
                 return Reject(senderPlayerId, cmd, $"Turn ownership violation: {senderPlayerId} owns {seat.Color}, not {cmd.ActorColor}.");
 
@@ -238,7 +285,9 @@ namespace LudoVibe
 
         public void HandlePlayerReconnect(string playerId)
         {
+            if (_aborted || _settled) return;
             if (!_seatsByPlayer.TryGetValue(playerId, out var seat)) return;
+            bool wasBot = seat.ReplacedByBot;
             seat.IsConnected = true;
             seat.DisconnectedSeconds = 0f;
             seat.ReplacedByBot = false;
@@ -255,7 +304,39 @@ namespace LudoVibe
                 Color = seat.Color
             });
 
+            if (wasBot)
+            {
+                OnBroadcast?.Invoke(new AuthoritativePacket
+                {
+                    Sequence = ++_sequence,
+                    MatchId = Engine.MatchId,
+                    StateVersion = Engine.StateVersion,
+                    Type = AuthoritativePacketType.SeatControlChanged,
+                    PlayerId = playerId,
+                    Color = seat.Color,
+                    ReplacedByBot = false,
+                    RejectionReason = "player_reclaimed"
+                });
+            }
+
             SendSnapshotToPlayer(playerId);
+        }
+
+        public void AbortMatch(string reason)
+        {
+            if (_aborted || _settled) return;
+            _aborted = true;
+            _settled = true;
+            TurnTimer.Stop();
+            Engine.Stop();
+            OnBroadcast?.Invoke(new AuthoritativePacket
+            {
+                Sequence = ++_sequence,
+                MatchId = Engine.MatchId,
+                StateVersion = Engine.StateVersion,
+                Type = AuthoritativePacketType.MatchAborted,
+                RejectionReason = string.IsNullOrEmpty(reason) ? "Match aborted due to host disconnect." : reason
+            });
         }
 
         public void SendSnapshotToPlayer(string playerId)
@@ -274,9 +355,9 @@ namespace LudoVibe
 
         public void TickServer(float deltaTime)
         {
-            if (!Engine.IsActive) return;
+            if (!Engine.IsActive || _aborted || _settled) return;
 
-            // Track disconnect grace windows -> promote to authoritative bot takeover on timeout
+            // Track disconnect grace windows -> explicit authoritative bot takeover on timeout
             foreach (var seat in _seatsByColor.Values)
             {
                 if (!seat.IsConnected && !seat.ReplacedByBot)
@@ -286,12 +367,38 @@ namespace LudoVibe
                     {
                         seat.ReplacedByBot = true;
                         var p = Engine.FindPlayer(seat.Color);
-                        if (p != null) p.IsBot = true;
+                        if (p != null) { p.IsBot = true; p.IsHuman = false; }
+
+                        OnBroadcast?.Invoke(new AuthoritativePacket
+                        {
+                            Sequence = ++_sequence,
+                            MatchId = Engine.MatchId,
+                            StateVersion = Engine.StateVersion,
+                            Type = AuthoritativePacketType.SeatControlChanged,
+                            PlayerId = seat.PlayerId,
+                            Color = seat.Color,
+                            ReplacedByBot = true,
+                            RejectionReason = "disconnect_grace_expired"
+                        });
+
+                        // Immediately execute authoritative bot action if this seat owns the active turn
+                        if (Engine.CurrentPlayer != null && Engine.CurrentPlayer.Color == seat.Color)
+                        {
+                            ExecuteAuthoritativeAutoAction();
+                            return;
+                        }
                     }
                 }
             }
 
-            // Auto-execute authoritative turn on turn timeout
+            // Auto-execute authoritative turn on turn timeout (or fast bot turn when replaced by bot)
+            var cur = Engine.CurrentPlayer;
+            if (cur != null && _seatsByColor.TryGetValue(cur.Color, out var curSeat) && curSeat.ReplacedByBot)
+            {
+                ExecuteAuthoritativeAutoAction();
+                return;
+            }
+
             if (TurnTimer.Tick(deltaTime, paused: false))
             {
                 ExecuteAuthoritativeAutoAction();
@@ -572,11 +679,19 @@ namespace LudoVibe
         public MatchEventDispatcher Events { get; }
 
         private IMatchTransport _transport;
+        public string ActiveMatchId { get; private set; } = string.Empty;
+        public PlayerColor? AssignedSeatColor { get; private set; }
+        public bool HasSyncedSnapshot { get; private set; }
+        public bool IsReconnecting => Recovery.State == MatchConnectionState.Reconnecting || Recovery.State == MatchConnectionState.SyncingSnapshot;
+        public bool IsAborted { get; private set; }
+        public string AbortReason { get; private set; } = string.Empty;
         public int LastAppliedSequence { get; private set; }
         public int SnapshotResyncCount { get; private set; }
         public string LastRejectionReason { get; private set; } = string.Empty;
 
         public event Action<AuthoritativePacket> OnAuthoritativeApplied;
+        public event Action<PlayerColor, bool> OnSeatControlChanged;
+        public event Action<string> OnMatchAborted;
 
         public NetworkMatchManager(MatchEventDispatcher events = null)
         {
@@ -584,11 +699,24 @@ namespace LudoVibe
             Recovery.OnRequestSnapshotSync += () => _transport?.RequestSnapshot(_transport.LocalPlayerId);
         }
 
+        public void SetAssignedSeat(string matchId, PlayerColor? seatColor)
+        {
+            if (!string.IsNullOrEmpty(matchId)) ActiveMatchId = matchId;
+            AssignedSeatColor = seatColor;
+            if (LocalMirror.Players.Count > 0)
+                ReconstructLocalMirrorOwnership();
+        }
+
         public void BindTransport(IMatchTransport transport)
         {
             UnbindTransport();
             _transport = transport;
             LastAppliedSequence = 0;
+            HasSyncedSnapshot = false;
+            IsAborted = false;
+            AbortReason = string.Empty;
+            ActiveMatchId = string.Empty;
+            AssignedSeatColor = null;
             if (_transport == null) return;
 
             _transport.OnPacketReceived += HandlePacket;
@@ -607,24 +735,49 @@ namespace LudoVibe
             _transport.OnPacketReceived -= HandlePacket;
             _transport.OnTransportConnectivityChanged -= HandleConnectivity;
             _transport = null;
+            HasSyncedSnapshot = false;
         }
 
         public void SubmitCommand(GameCommand cmd)
         {
-            if (_transport == null || !_transport.IsConnected) return;
+            if (_transport == null || !_transport.IsConnected || !HasSyncedSnapshot || IsReconnecting || IsAborted) return;
             _transport.SendCommand(_transport.LocalPlayerId, cmd);
         }
 
         private void HandleConnectivity(bool connected)
         {
-            if (!connected) Recovery.NotifyDisconnected();
-            else Recovery.NotifyReconnected();
+            if (!connected)
+            {
+                HasSyncedSnapshot = false;
+                Recovery.NotifyDisconnected();
+            }
+            else
+            {
+                HasSyncedSnapshot = false;
+                Recovery.NotifyReconnected();
+            }
+        }
+
+        private void ReconstructLocalMirrorOwnership()
+        {
+            string localPid = _transport?.LocalPlayerId ?? string.Empty;
+            for (int i = 0; i < LocalMirror.Players.Count; i++)
+            {
+                var p = LocalMirror.Players[i];
+                bool isLocal = AssignedSeatColor.HasValue && p.Color == AssignedSeatColor.Value;
+                p.IsLocalOwner = isLocal;
+                p.IsHuman = !p.IsBot;
+            }
         }
 
         private void HandlePacket(AuthoritativePacket pkt)
         {
             if (pkt == null) return;
             Recovery.RecordPacketReceived();
+
+            // Ignore late packets belonging to a previous match
+            if (!string.IsNullOrEmpty(ActiveMatchId) && !string.IsNullOrEmpty(pkt.MatchId) && pkt.MatchId != ActiveMatchId)
+                return;
 
             if (pkt.Type == AuthoritativePacketType.CommandRejected)
             {
@@ -634,11 +787,42 @@ namespace LudoVibe
                 return;
             }
 
+            if (pkt.Type == AuthoritativePacketType.MatchAborted)
+            {
+                IsAborted = true;
+                AbortReason = string.IsNullOrEmpty(pkt.RejectionReason) ? "Host disconnected from match." : pkt.RejectionReason;
+                LocalMirror.Stop();
+                OnAuthoritativeApplied?.Invoke(pkt);
+                OnMatchAborted?.Invoke(AbortReason);
+                return;
+            }
+
+            if (pkt.Type == AuthoritativePacketType.SeatControlChanged)
+            {
+                if (pkt.Sequence > LastAppliedSequence) LastAppliedSequence = pkt.Sequence;
+                var p = LocalMirror.FindPlayer(pkt.Color);
+                if (p != null) { p.IsBot = pkt.ReplacedByBot; p.IsHuman = !pkt.ReplacedByBot; }
+                OnSeatControlChanged?.Invoke(pkt.Color, pkt.ReplacedByBot);
+                OnAuthoritativeApplied?.Invoke(pkt);
+                return;
+            }
+
+            if (pkt.Type == AuthoritativePacketType.PlayerDisconnected || pkt.Type == AuthoritativePacketType.PlayerReconnected)
+            {
+                if (pkt.Sequence > LastAppliedSequence) LastAppliedSequence = pkt.Sequence;
+                OnAuthoritativeApplied?.Invoke(pkt);
+                return;
+            }
+
             if (pkt.Type == AuthoritativePacketType.SnapshotSync || pkt.Type == AuthoritativePacketType.MatchSettled)
             {
-                if (pkt.Snapshot != null)
+                if (pkt.Snapshot != null &&
+                    OnlineProtocolVersion.ValidateSnapshotObject(pkt.Snapshot, pkt.MatchId, pkt.Type == AuthoritativePacketType.MatchSettled, out _))
                 {
+                    if (string.IsNullOrEmpty(ActiveMatchId)) ActiveMatchId = pkt.Snapshot.MatchId;
                     LocalMirror.ApplySnapshot(pkt.Snapshot);
+                    ReconstructLocalMirrorOwnership();
+                    HasSyncedSnapshot = true;
                     LastAppliedSequence = pkt.Sequence;
                     SnapshotResyncCount++;
                     Events.Publish(
@@ -651,9 +835,17 @@ namespace LudoVibe
                 return;
             }
 
+            // Require an initial validated snapshot before accepting incremental deltas
+            if (!HasSyncedSnapshot)
+            {
+                _transport?.RequestSnapshot(_transport.LocalPlayerId);
+                return;
+            }
+
             // Detect dropped / out-of-order packets -> immediately request authoritative full snapshot
             if (LastAppliedSequence > 0 && pkt.Sequence > LastAppliedSequence + 1)
             {
+                HasSyncedSnapshot = false;
                 _transport?.RequestSnapshot(_transport.LocalPlayerId);
                 return;
             }
@@ -666,10 +858,12 @@ namespace LudoVibe
                 var res = LocalMirror.ExecuteRoll(pkt.RollResult.DiceValue);
                 if (!res.Valid || res.StateVersion != pkt.StateVersion)
                 {
+                    HasSyncedSnapshot = false;
                     _transport?.RequestSnapshot(_transport.LocalPlayerId);
                     return;
                 }
-                Events.Publish(MatchEventType.DiceRolled, pkt.MatchId, pkt.Color, pkt.RollResult.DiceValue);
+                pkt.RollResult = res;
+                Events.Publish(MatchEventType.DiceRolled, pkt.MatchId, pkt.Color, res.DiceValue);
                 OnAuthoritativeApplied?.Invoke(pkt);
             }
             else if (pkt.Type == AuthoritativePacketType.MoveApplied)
@@ -677,10 +871,12 @@ namespace LudoVibe
                 var res = LocalMirror.ExecuteMove(pkt.MoveResult.TokenIndex);
                 if (!res.Valid || res.StateVersion != pkt.StateVersion)
                 {
+                    HasSyncedSnapshot = false;
                     _transport?.RequestSnapshot(_transport.LocalPlayerId);
                     return;
                 }
-                Events.Publish(MatchEventType.TokenMoved, pkt.MatchId, pkt.Color, pkt.MoveResult.TokenIndex);
+                pkt.MoveResult = res;
+                Events.Publish(MatchEventType.TokenMoved, pkt.MatchId, pkt.Color, res.TokenIndex);
                 OnAuthoritativeApplied?.Invoke(pkt);
             }
         }

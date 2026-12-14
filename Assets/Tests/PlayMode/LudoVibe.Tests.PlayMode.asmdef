@@ -3,6 +3,8 @@
     "rootNamespace": "LudoVibe.Tests",
     "references": [
         "LudoVibe.Runtime",
+        "Unity.Netcode.Runtime",
+        "Unity.Networking.Transport",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Unity.TextMeshPro",

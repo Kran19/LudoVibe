@@ -127,7 +127,12 @@ namespace LudoVibe
             UiKit.BindButton(_modeAiBtn,     () => _app.OpenSetup(GameMode.VsComputer));
             UiKit.BindButton(_modeLocalBtn,  () => _app.OpenSetup(GameMode.LocalMultiplayer));
             UiKit.BindButton(_modeSnakeBtn,  () => _app.OpenSetup(GameMode.SnakeLadder));
-            UiKit.BindButton(_modeOnlineBtn, () => _app.ShowToast("Online Multiplayer Coming Soon! Play vs Computer or Local now."));
+            if (_modeOnlineBtn != null)
+            {
+                var pill = _modeOnlineBtn.transform.Find("ComingSoonPill");
+                if (pill != null) pill.gameObject.SetActive(false);
+            }
+            UiKit.BindButton(_modeOnlineBtn, () => _app.OpenOnlineLobby());
 
             UiKit.BindBottomNavBar(_bottomNav, id => _app.GoScreen(id), mId => _app.OpenModal(mId));
 
