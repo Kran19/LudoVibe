@@ -70,3 +70,4 @@ New Phase 8 tests verified in full runs:
 ## 5. Remaining Manual / Cross-Device Verification Gate
 1. **Unity Dashboard Relay Provisioning:** `ProjectSettings/ProjectSettings.asset` links `cloudProjectId: 4514b9a4-4332-42e9-aa89-a49cca43449c`. Ensure **Multiplayer Services / Relay** is enabled on this project in Unity Dashboard (Note: Editor build emitted `[ServicesCore]` link warning during local build).
 2. **Two-Device Cross-Network QA (Windows <-> Android):** `adb devices -l` reported `0` attached Android devices on this machine. Install `LudoVibe-release.apk` on 1–3 Android phones and `LudoVibe.exe` on Windows to verify live Relay room code create/join, full 2P/3P/4P turn completion, mid-match disconnect/30s bot takeover/reclaim, and host-abort across separate networks before public release.
+
